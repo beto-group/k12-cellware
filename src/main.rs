@@ -1541,6 +1541,92 @@ fn is_rfc1918_172(host: &str) -> bool {
     }
 }
 
+fn is_blocked_fetch_host(host: &str, allow_local: bool) -> Option<&'static str> {
+    if host.contains("dev.beto.group") {
+        return Some("blocked_private_domain");
+    }
+    let is_always_ssrf = host == "metadata.google.internal"
+        || host == "0.0.0.0"
+        || host.starts_with("169.254.")
+        || host.starts_with("10.")
+        || host.starts_with("192.168.")
+        || is_rfc1918_172(host);
+    let is_loopback = host == "localhost"
+        || host.ends_with(".localhost")
+        || host.starts_with("127.")
+        || host == "::1"
+        || host == "[::1]";
+    if is_always_ssrf || (is_loopback && !allow_local) {
+        return Some("blocked_ssrf_host");
+    }
+    None
+}
+
+fn find_subseq(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() { return None; }
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+fn rfind_subseq(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() { return None; }
+    hay.windows(needle.len()).rposition(|w| w == needle)
+}
+
+fn parse_curl_http_output(raw: &[u8], orig_url: &str) -> (String, bool, String, Vec<u8>) {
+    let marker = b"\n__K12_EFF_URL__";
+    let (resp_bytes, eff_url) = if let Some(pos) = rfind_subseq(raw, marker) {
+        let u = String::from_utf8_lossy(&raw[pos + marker.len()..]).trim().to_string();
+        (&raw[..pos], if u.is_empty() { orig_url.to_string() } else { u })
+    } else {
+        (raw, orig_url.to_string())
+    };
+    let mut rem = resp_bytes;
+    let mut last_hdrs: &[u8] = &[];
+    while rem.starts_with(b"HTTP/") {
+        let sep_crlf = find_subseq(rem, b"\r\n\r\n").map(|p| (p, 4usize));
+        let sep_lf = find_subseq(rem, b"\n\n").map(|p| (p, 2usize));
+        let sep = match (sep_crlf, sep_lf) {
+            (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        if let Some((pos, slen)) = sep {
+            last_hdrs = &rem[..pos];
+            rem = &rem[pos + slen..];
+        } else {
+            break;
+        }
+    }
+    let hdr_str = String::from_utf8_lossy(last_hdrs);
+    let mut content_type = String::new();
+    let mut frame_blocked = false;
+    for line in hdr_str.lines() {
+        let l = line.trim();
+        let low = l.to_ascii_lowercase();
+        if low.starts_with("content-type:") {
+            content_type = l["content-type:".len()..].trim().to_string();
+        } else if low.starts_with("x-frame-options:") {
+            frame_blocked = true;
+        } else if low.starts_with("content-security-policy:") {
+            let val = &low["content-security-policy:".len()..];
+            for dir in val.split(';') {
+                let d = dir.trim();
+                if d == "frame-ancestors" || d.starts_with("frame-ancestors ") || d.starts_with("frame-ancestors\t") {
+                    let tokens: Vec<&str> = d["frame-ancestors".len()..].split_whitespace().collect();
+                    if !tokens.iter().any(|t| *t == "*" || *t == "https:") {
+                        frame_blocked = true;
+                    }
+                }
+            }
+        }
+    }
+    let ct_low = content_type.to_ascii_lowercase();
+    let is_html = ct_low.contains("text/html") || ct_low.contains("application/xhtml");
+    let embeddable = is_html && !frame_blocked && eff_url.to_ascii_lowercase().starts_with("https://");
+    (eff_url, embeddable, content_type, rem.to_vec())
+}
+
 fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: bool) -> GridVal {
     let url = raw_url.trim();
     if url.is_empty() || url.len() > 2048 || url.starts_with('-') || url.contains(['\r', '\n', '\0']) {
@@ -1549,22 +1635,8 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
     let Some(host) = extract_fetch_host(url) else {
         return host_http_fetch_err(url, "guard", "invalid_scheme");
     };
-    if host.contains("dev.beto.group") {
-        return host_http_fetch_err(url, "guard", "blocked_private_domain");
-    }
-    let is_always_ssrf = host == "metadata.google.internal"
-        || host == "0.0.0.0"
-        || host.starts_with("169.254.")
-        || host.starts_with("10.")
-        || host.starts_with("192.168.")
-        || is_rfc1918_172(&host);
-    let is_loopback = host == "localhost"
-        || host.ends_with(".localhost")
-        || host.starts_with("127.")
-        || host == "::1"
-        || host == "[::1]";
-    if is_always_ssrf || (is_loopback && !allow_local) {
-        return host_http_fetch_err(url, "guard", "blocked_ssrf_host");
+    if let Some(reason) = is_blocked_fetch_host(&host, allow_local) {
+        return host_http_fetch_err(url, "guard", reason);
     }
     let plugin = std::env::var("K12_FETCH_PLUGIN").ok().filter(|s| !s.trim().is_empty());
     let (driver, out_res) = if let Some(cmd) = plugin {
@@ -1580,11 +1652,13 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
         let mut c = std::process::Command::new("curl");
         c.args([
             "-fsSL",
+            "-i",
+            "-w", "\n__K12_EFF_URL__%{url_effective}",
             "--max-time", "10",
             "--max-filesize", "524288",
             "--proto", "=http,https",
             "--proto-redir", "=http,https",
-            "-A", "K12-Pure-BR12/0.4.0",
+            "-A", "K12-Pure-BR12/0.4.3",
         ]);
         if let Some(b) = post_body {
             c.args(["-X", "POST", "-H", "Content-Type: application/json", "-d", b]);
@@ -1604,11 +1678,26 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
             host_http_fetch_err(url, driver, &snippet)
         }
         Ok(out) => {
-            let cap = out.stdout.len().min(393_216);
-            let body = String::from_utf8_lossy(&out.stdout[..cap]).to_string();
+            let (effective_url, embeddable, content_type, body_bytes) = if driver == "curl" {
+                let parsed = parse_curl_http_output(&out.stdout, url);
+                let Some(eh) = extract_fetch_host(&parsed.0) else {
+                    return host_http_fetch_err(&parsed.0, "guard", "invalid_scheme");
+                };
+                if let Some(reason) = is_blocked_fetch_host(&eh, allow_local) {
+                    return host_http_fetch_err(&parsed.0, "guard", reason);
+                }
+                parsed
+            } else {
+                (url.to_string(), false, String::new(), out.stdout)
+            };
+            let cap = body_bytes.len().min(393_216);
+            let body = String::from_utf8_lossy(&body_bytes[..cap]).to_string();
             let mut m = BTreeMap::new();
             m.insert("ok".into(), GridVal::Bool(true));
             m.insert("url".into(), GridVal::Str(url.to_string()));
+            m.insert("effective_url".into(), GridVal::Str(effective_url));
+            m.insert("embeddable".into(), GridVal::Bool(embeddable));
+            m.insert("content_type".into(), GridVal::Str(content_type));
             m.insert("driver".into(), GridVal::Str(driver.to_string()));
             m.insert("bytes".into(), GridVal::Int(body.len() as i64));
             m.insert("body".into(), GridVal::Str(body));
@@ -2115,6 +2204,29 @@ mod tests {
         let j = fetched.to_json();
         assert!(j.contains("\"ok\":true"), "{j}");
         assert!(j.contains("Local Fetch OK"), "{j}");
+        assert!(!j.contains("HTTP/1.1"), "headers must be stripped: {j}");
+    }
+
+    #[test]
+    fn http_fetch_parses_effective_url_and_frame_headers() {
+        let redir = b"HTTP/2 301 \r\nlocation: https://www.beto.group/\r\n\r\nHTTP/2 200 \r\ncontent-type: text/html; charset=utf-8\r\n\r\n<!doctype html><h1>OK</h1>\n__K12_EFF_URL__https://www.beto.group/";
+        let (eff, emb, ct, body) = parse_curl_http_output(redir, "https://beto.group");
+        assert_eq!(eff, "https://www.beto.group/");
+        assert!(emb);
+        assert_eq!(ct, "text/html; charset=utf-8");
+        assert_eq!(String::from_utf8(body).unwrap(), "<!doctype html><h1>OK</h1>");
+
+        let xfo = b"HTTP/2 200\r\nContent-Type: text/html\r\nX-Frame-Options: DENY\r\n\r\n<p>hn</p>\n__K12_EFF_URL__https://news.ycombinator.com/";
+        let (_, emb_xfo, _, _) = parse_curl_http_output(xfo, "https://news.ycombinator.com");
+        assert!(!emb_xfo);
+
+        let csp = b"HTTP/2 200\r\nContent-Type: text/html\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'self'\r\n\r\n<p>x</p>\n__K12_EFF_URL__https://a.example/";
+        let (_, emb_csp, _, _) = parse_curl_http_output(csp, "https://a.example");
+        assert!(!emb_csp);
+
+        let ro = b"HTTP/2 200\r\nContent-Type: text/html\r\nContent-Security-Policy-Report-Only: frame-ancestors 'none'\r\n\r\n<p>ok</p>\n__K12_EFF_URL__https://b.example/";
+        let (_, emb_ro, _, _) = parse_curl_http_output(ro, "https://b.example");
+        assert!(emb_ro);
     }
 
     #[test]
