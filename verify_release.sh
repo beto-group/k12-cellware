@@ -46,6 +46,14 @@ BRPRIV="$("$BIN" --call BR12_NET check-url https://dev.beto.group/ --cold "$TMP"
 [[ "$BRPRIV" == *'blocked_private_domain'* ]]
 echo "PASS AD12 audit-network + BR12_NET fast-path/SSRF/private-domain guards"
 
+[[ "$("$BIN" --call WA12 wasm-magic-ok AE12 pct-of --cold "$TMP")" == "true" ]]
+[[ "$("$BIN" --call RV12 eval-expr-a0 '["a","b"]' '(+ (* a b) 7)' '[6,5]' --cold "$TMP")" == "37" ]]
+[[ "$("$BIN" --call HW12 route-node-id distill_8x 8192 true --cold "$TMP")" == '"colab_gpu"' ]]
+[[ "$("$BIN" --call AU12 is-ready --cold "$TMP")" == "true" ]]
+[[ "$("$BIN" --call ST12 studio-ok --cold "$TMP")" == "true" ]]
+[[ "$("$BIN" --call DC12 doc-coupled-ok WA12 --cold "$TMP")" == "true" ]]
+echo "PASS WA12 binary WASM + RV12 + HW12 + AU12 + ST12 /studio + DC12 coupled docs"
+
 echo "=== 3. BM12 Permanent Cross-Grid, SP12, PL12, WA12 & 30-Math Suite ==="
 BOUT="$("$BIN" --call BM12 run-suite --cold "$TMP")"
 echo "$BOUT"

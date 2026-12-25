@@ -1237,7 +1237,13 @@ impl GridFabric {
                 }
                 Ok(GridVal::Map(m))
             }
-            OpId::HttpFetch => Ok(host_http_fetch(&g(0).as_str_owned())),
+            OpId::HttpFetch => {
+                let post = a.get(1).and_then(|v| match v {
+                    GridVal::Null => None,
+                    o => Some(o.as_str_owned()),
+                });
+                Ok(host_http_fetch(&g(0).as_str_owned(), post.as_deref()))
+            }
         }
     }
 
@@ -1535,7 +1541,7 @@ fn is_rfc1918_172(host: &str) -> bool {
     }
 }
 
-fn host_http_fetch_opts(raw_url: &str, allow_local: bool) -> GridVal {
+fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: bool) -> GridVal {
     let url = raw_url.trim();
     if url.is_empty() || url.len() > 2048 || url.starts_with('-') || url.contains(['\r', '\n', '\0']) {
         return host_http_fetch_err(url, "guard", "invalid_url");
@@ -1562,26 +1568,29 @@ fn host_http_fetch_opts(raw_url: &str, allow_local: bool) -> GridVal {
     }
     let plugin = std::env::var("K12_FETCH_PLUGIN").ok().filter(|s| !s.trim().is_empty());
     let (driver, out_res) = if let Some(cmd) = plugin {
-        let r = std::process::Command::new(&cmd)
-            .arg(url)
+        let mut c = std::process::Command::new(&cmd);
+        c.arg(url)
             .env("K12_FETCH_URL", url)
-            .env("K12_FETCH_MAX_BYTES", "65536")
-            .output();
-        ("plugin", r)
+            .env("K12_FETCH_MAX_BYTES", "65536");
+        if let Some(b) = post_body {
+            c.env("K12_FETCH_METHOD", "POST").env("K12_FETCH_BODY", b);
+        }
+        ("plugin", c.output())
     } else {
-        let r = std::process::Command::new("curl")
-            .args([
-                "-fsSL",
-                "--max-time", "8",
-                "--max-filesize", "65536",
-                "--proto", "=http,https",
-                "--proto-redir", "=http,https",
-                "-A", "K12-Pure-BR12/0.3.8",
-                "--",
-                url,
-            ])
-            .output();
-        ("curl", r)
+        let mut c = std::process::Command::new("curl");
+        c.args([
+            "-fsSL",
+            "--max-time", "8",
+            "--max-filesize", "65536",
+            "--proto", "=http,https",
+            "--proto-redir", "=http,https",
+            "-A", "K12-Pure-BR12/0.4.0",
+        ]);
+        if let Some(b) = post_body {
+            c.args(["-X", "POST", "-H", "Content-Type: application/json", "-d", b]);
+        }
+        c.args(["--", url]);
+        ("curl", c.output())
     };
     match out_res {
         Err(e) => host_http_fetch_err(url, driver, &format!("spawn_err:{e}")),
@@ -1608,11 +1617,11 @@ fn host_http_fetch_opts(raw_url: &str, allow_local: bool) -> GridVal {
     }
 }
 
-fn host_http_fetch(raw_url: &str) -> GridVal {
+fn host_http_fetch(raw_url: &str, post_body: Option<&str>) -> GridVal {
     let allow_local = std::env::var("K12_FETCH_ALLOW_LOCAL")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
-    host_http_fetch_opts(raw_url, allow_local)
+    host_http_fetch_opts(raw_url, post_body, allow_local)
 }
 
 fn handle_http_conn(mut stream: TcpStream, fab: &mut GridFabric, transport: &str) {
@@ -2074,15 +2083,15 @@ mod tests {
 
     #[test]
     fn http_fetch_guards_and_fetches_local() {
-        let priv_res = host_http_fetch_opts("https://dev.beto.group/secret", false).to_json();
+        let priv_res = host_http_fetch_opts("https://dev.beto.group/secret", None, false).to_json();
         assert!(priv_res.contains("\"blocked_private_domain\""), "{priv_res}");
-        let sch_res = host_http_fetch_opts("file:///etc/passwd", false).to_json();
+        let sch_res = host_http_fetch_opts("file:///etc/passwd", None, false).to_json();
         assert!(sch_res.contains("\"invalid_scheme\""), "{sch_res}");
-        let meta_res = host_http_fetch_opts("http://169.254.169.254/latest", false).to_json();
+        let meta_res = host_http_fetch_opts("http://169.254.169.254/latest", None, false).to_json();
         assert!(meta_res.contains("\"blocked_ssrf_host\""), "{meta_res}");
-        let loop_res = host_http_fetch_opts("http://127.0.0.1:9/", false).to_json();
+        let loop_res = host_http_fetch_opts("http://127.0.0.1:9/", None, false).to_json();
         assert!(loop_res.contains("\"blocked_ssrf_host\""), "{loop_res}");
-        let rfc_res = host_http_fetch_opts("http://172.16.0.1/", false).to_json();
+        let rfc_res = host_http_fetch_opts("http://172.16.0.1/", None, false).to_json();
         assert!(rfc_res.contains("\"blocked_ssrf_host\""), "{rfc_res}");
 
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind local test server");
@@ -2101,10 +2110,41 @@ mod tests {
                 let _ = stream.flush();
             }
         });
-        let fetched = host_http_fetch_opts(&format!("http://127.0.0.1:{port}/"), true);
+        let fetched = host_http_fetch_opts(&format!("http://127.0.0.1:{port}/"), None, true);
         server.join().unwrap();
         let j = fetched.to_json();
         assert!(j.contains("\"ok\":true"), "{j}");
         assert!(j.contains("Local Fetch OK"), "{j}");
+    }
+
+    #[test]
+    fn http_fetch_supports_post_json_local() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind post test server");
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let mut got = String::new();
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                got = String::from_utf8_lossy(&buf[..n]).to_string();
+                let body = "{\"ok\":true,\"echo\":\"POST_OK\"}";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+            got
+        });
+        let payload = "{\"grid\":\"RK12\"}";
+        let fetched = host_http_fetch_opts(&format!("http://127.0.0.1:{port}/api/mesh/export"), Some(payload), true);
+        let req = server.join().unwrap();
+        assert!(req.starts_with("POST /api/mesh/export"), "{req}");
+        assert!(req.contains(payload), "{req}");
+        let j = fetched.to_json();
+        assert!(j.contains("\"ok\":true"), "{j}");
+        assert!(j.contains("POST_OK"), "{j}");
     }
 }
