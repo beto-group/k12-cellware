@@ -692,6 +692,11 @@ struct GridFabric {
     lexicon: UnifiedLexicon,
     word_lexicon: UnifiedLexicon,
     cold_path: Option<PathBuf>,
+    last_sig: Option<(SystemTime, u64)>,
+}
+
+fn file_sig(path: &Path) -> Option<(SystemTime, u64)> {
+    fs::metadata(path).ok().and_then(|m| m.modified().ok().map(|t| (t, m.len())))
 }
 
 #[derive(Clone, Debug)]
@@ -1308,11 +1313,14 @@ impl GridFabric {
         out
     }
 
-    fn save_cold(&self, path: &Path) -> Result<(), String> {
+    fn save_cold(&mut self, path: &Path) -> Result<(), String> {
         let bytes = self.pack_fabric();
         let tmp = path.with_extension("k12f.tmp");
         fs::write(&tmp, &bytes).map_err(|e| format!("write tmp: {e}"))?;
         fs::rename(&tmp, path).map_err(|e| format!("rename tmp: {e}"))?;
+        if self.cold_path.as_deref() == Some(path) {
+            self.last_sig = file_sig(path);
+        }
         Ok(())
     }
 
@@ -1398,7 +1406,21 @@ impl GridFabric {
         let bytes = fs::read(path).map_err(|e| format!("open {}: {e}", path.display()))?;
         let mut fab = Self::load_fabric(&bytes)?;
         fab.cold_path = Some(path.to_path_buf());
+        fab.last_sig = file_sig(path);
         Ok(fab)
+    }
+
+    fn refresh_if_stale(&mut self) -> Result<bool, String> {
+        let Some(path) = self.cold_path.clone() else { return Ok(false); };
+        let disk_sig = file_sig(&path);
+        if disk_sig.is_some() && disk_sig != self.last_sig {
+            let mut fresh = Self::open_cold(&path)?;
+            fresh.last_sig = disk_sig;
+            *self = fresh;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
     }
 }
 
@@ -1647,6 +1669,7 @@ fn main() {
             for line_res in stdin.lock().lines() {
                 let Ok(line) = line_res else { break };
                 if line.trim().is_empty() { continue; }
+                if let Err(e) = fab.refresh_if_stale() { eprintln!("RELOAD_ERR: {e}"); }
                 if let Ok(v) = fab.call_grid("MC12", "handle-rpc", &[GridVal::Str(line)]) {
                     let s = v.as_str_owned();
                     if !s.is_empty() && s != "null" {
@@ -1662,7 +1685,10 @@ fn main() {
             let p = args.get(3).map(PathBuf::from).unwrap_or_else(default_cold_path);
             let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
             let listener = match TcpListener::bind(("127.0.0.1", port)) { Ok(l) => l, Err(e) => { eprintln!("BIND_ERR: {e}"); std::process::exit(1); } };
-            for conn in listener.incoming().flatten() { handle_http_conn(conn, &mut fab); }
+            for conn in listener.incoming().flatten() {
+                if let Err(e) = fab.refresh_if_stale() { eprintln!("RELOAD_ERR: {e}"); }
+                handle_http_conn(conn, &mut fab);
+            }
         }
         _ => {
             eprintln!("Usage: k12_pure [--seed <dir> <cold> | --verify-all [cold] | --chat <p> | --call <G> <F> [args...] | --define <G> <SP> <SRC> | --mcp [cold] | --serve <port> [cold]]");
@@ -1770,5 +1796,32 @@ mod tests {
         fab.apply_op(OpId::GridMapPut2, &[GridVal::Str("WI1".into()), GridVal::Str("p".into()), GridVal::Str("w1".into()), GridVal::Str("d1".into()), GridVal::Int(3)], 0).unwrap();
         let inner = fab.apply_op(OpId::GridMapGet, &[GridVal::Str("WI1".into()), GridVal::Str("p".into()), GridVal::Str("w1".into())], 0).unwrap();
         assert_eq!(inner.to_json(), "{\"d1\":3}");
+    }
+
+    #[test]
+    fn refresh_if_stale_reloads_external_disk_updates() {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("k12_pure_reload_{}_{}.k12f", std::process::id(), stamp));
+        let mut writer = GridFabric::default();
+        writer.define_grid_atomic("BASE1", 1, "(grid \"BASE1\" (sphere 1) (fn v () 1) (test \"ok\" (== (v) 1)))").unwrap();
+        writer.save_cold(&path).unwrap();
+
+        let mut reader = GridFabric::open_cold(&path).unwrap();
+        assert!(!reader.refresh_if_stale().unwrap(), "freshly opened store should not reload");
+
+        // Self-save updates last_sig so reader does not redundantly reload its own write.
+        reader.define_grid_atomic("SELF1", 1, "(grid \"SELF1\" (sphere 1) (fn v () 2) (test \"ok\" (== (v) 2)))").unwrap();
+        assert!(!reader.refresh_if_stale().unwrap(), "self-save should not trigger reload");
+
+        // External process mutates disk with a new grid.
+        let mut external = GridFabric::open_cold(&path).unwrap();
+        external.define_grid_atomic("EXT12", 12, "(grid \"EXT12\" (sphere 12) (fn ping () 42) (test \"ok\" (== (ping) 42)))").unwrap();
+        assert!(reader.grids.get("EXT12").is_none());
+
+        assert!(reader.refresh_if_stale().unwrap(), "external update must trigger reload");
+        assert_eq!(reader.call_grid("EXT12", "ping", &[]).unwrap().as_i64(), 42);
+        assert!(!reader.refresh_if_stale().unwrap(), "second check with unchanged disk must not reload");
+
+        let _ = fs::remove_file(&path);
     }
 }
