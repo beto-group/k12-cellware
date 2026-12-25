@@ -1453,9 +1453,9 @@ fn default_cold_path() -> PathBuf {
     PathBuf::from("k12_cold.k12f")
 }
 
-fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, fab: &mut GridFabric, transport: &str) -> bool {
+fn handle_http_io_or_detach<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, fab: &mut GridFabric, transport: &str, detach_media: bool) -> (bool, Option<BTreeMap<String, GridVal>>) {
     let mut req_line = String::new();
-    if reader.read_line(&mut req_line).is_err() || req_line.trim().is_empty() { return false; }
+    if reader.read_line(&mut req_line).is_err() || req_line.trim().is_empty() { return (false, None); }
     let parts: Vec<&str> = req_line.split_whitespace().collect();
     let method = parts.first().copied().unwrap_or("GET");
     let raw_path = parts.get(1).copied().unwrap_or("/");
@@ -1496,8 +1496,11 @@ fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, 
     let (status, headers, resp_body) = match fab.call_grid("WB12", "handle-http", &[GridVal::Map(req)]) {
         Ok(GridVal::Map(m)) => {
             if let Some(GridVal::Map(sp)) = m.get("stream_proxy") {
-                handle_stream_proxy(sp, writer, fab);
-                return true;
+                let is_media = !sp.get("check_ct_list").map(|v| v.as_bool()).unwrap_or(false)
+                    && !sp.get("check_ads").map(|v| v.as_bool()).unwrap_or(false);
+                if detach_media && is_media { return (true, Some(sp.clone())); }
+                handle_stream_proxy(sp, writer, Some(fab));
+                return (true, None);
             }
             let st = m.get("status").map(|v| v.as_i64()).unwrap_or(200);
             let bd = m.get("body").map(|v| v.as_str_owned()).unwrap_or_default();
@@ -1515,7 +1518,11 @@ fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, 
     let _ = writer.write_all(head.as_bytes());
     let _ = writer.write_all(resp_body.as_bytes());
     let _ = writer.flush();
-    true
+    (true, None)
+}
+
+fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, fab: &mut GridFabric, transport: &str) -> bool {
+    handle_http_io_or_detach(reader, writer, fab, transport, false).0
 }
 
 fn host_http_fetch_err(url: &str, driver: &str, err: &str) -> GridVal {
@@ -1731,7 +1738,7 @@ fn write_simple_json<W: Write>(writer: &mut W, status: &str, body: &str) {
     let _ = writer.flush();
 }
 
-fn handle_stream_proxy<W: Write>(sp: &BTreeMap<String, GridVal>, writer: &mut W, fab: &mut GridFabric) {
+fn handle_stream_proxy<W: Write>(sp: &BTreeMap<String, GridVal>, writer: &mut W, mut fab: Option<&mut GridFabric>) {
     let get_s = |k: &str| sp.get(k).map(|v| v.as_str_owned()).unwrap_or_default();
     let get_b = |k: &str| sp.get(k).map(|v| v.as_bool()).unwrap_or(false);
     let (mode, url) = (get_s("mode"), get_s("url"));
@@ -1750,6 +1757,9 @@ fn handle_stream_proxy<W: Write>(sp: &BTreeMap<String, GridVal>, writer: &mut W,
     let cc_c = clean_hdr_val(&get_s("cache_control"), 64);
     let cache_ctrl = if cc_c.is_empty() { "no-store" } else { cc_c.as_str() };
     if check_ct_list || check_ads {
+        let Some(f) = fab.as_deref_mut() else {
+            write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"no_fabric\"}"); return;
+        };
         let mut cmd = std::process::Command::new("curl");
         if ipv4 { cmd.arg("-4"); }
         let out = match cmd.args(["-fsSL", "-i", "-w", "\n__K12_EFF_URL__%{url_effective}", "--max-time", &max_time, "--max-filesize", &max_bytes_s, "--proto", proto, "--proto-redir", proto, "-A", ua, "--", u]).output() {
@@ -1757,13 +1767,13 @@ fn handle_stream_proxy<W: Write>(sp: &BTreeMap<String, GridVal>, writer: &mut W,
             _ => { write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"asset_fetch_failed\"}"); return; }
         };
         let (eff_url, _emb, content_type, body_bytes) = parse_curl_http_output(&out.stdout, u);
-        if !extract_fetch_host(&eff_url).map(|eh| is_ssrf_ip_host(&eh, false).is_none() && !query_grid_fetch_policy(fab, &eh).blocked).unwrap_or(false) {
+        if !extract_fetch_host(&eff_url).map(|eh| is_ssrf_ip_host(&eh, false).is_none() && !query_grid_fetch_policy(f, &eh).blocked).unwrap_or(false) {
             write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_asset_host\"}"); return;
         }
-        if check_ads && matches!(fab.call_grid("BR12_AD", "is-ad-url", &[GridVal::Str(eff_url)]), Ok(GridVal::Bool(true))) {
+        if check_ads && matches!(f.call_grid("BR12_AD", "is-ad-url", &[GridVal::Str(eff_url)]), Ok(GridVal::Bool(true))) {
             write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_ad_asset\"}"); return;
         }
-        if check_ct_list && !matches!(fab.call_grid("TL12", "is-allowed-asset-ct", &[GridVal::Str(content_type.clone())]), Ok(GridVal::Bool(true))) {
+        if check_ct_list && !matches!(f.call_grid("TL12", "is-allowed-asset-ct", &[GridVal::Str(content_type.clone())]), Ok(GridVal::Bool(true))) {
             write_simple_json(writer, "415 Unsupported Media Type", "{\"ok\":false,\"error\":\"blocked_asset_type\"}"); return;
         }
         let ct_base = clean_hdr_val(content_type.split(';').next().unwrap_or(""), 80).to_ascii_lowercase();
@@ -1936,7 +1946,11 @@ fn host_http_fetch(raw_url: &str, post_body: Option<&str>, fab: Option<&mut Grid
 
 fn handle_http_conn(mut stream: TcpStream, fab: &mut GridFabric, transport: &str) {
     let mut reader = BufReader::new(match stream.try_clone() { Ok(c) => c, Err(_) => return });
-    let _ = handle_http_io(&mut reader, &mut stream, fab, transport);
+    let (_, detached) = handle_http_io_or_detach(&mut reader, &mut stream, fab, transport, true);
+    drop(reader);
+    if let Some(sp) = detached {
+        std::thread::spawn(move || { handle_stream_proxy(&sp, &mut stream, None); });
+    }
 }
 
 fn serve_with_tls_plugin(plugin_cmd: &str, port: u16, cert: &str, key: &str, cold_path: &Path) {

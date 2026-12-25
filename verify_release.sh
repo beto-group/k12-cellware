@@ -65,10 +65,12 @@ BRDNA="$("$BIN" --call BR12_DNA extract-site https://example.org/ '<html><head><
 [[ "$BRDNA" == *'"#114488"'* && "$BRDNA" == *'"Smoke"'* ]]
 BRSKIN="$("$BIN" --call BR12_SKIN render-site "$BRDNA" --cold "$TMP")"
 [[ "$BRSKIN" == *'K12 UI'* && "$BRSKIN" == *'id=bSave'* && "$BRSKIN" == *'id=bRaw'* ]]
+BRUIH="$("$BIN" --call WB12 handle-http '{"method":"GET","path":"/browser","body":""}' --cold "$TMP")"
+[[ "$BRUIH" == *'src=k12-media.js?v='* && "$BRUIH" == *'src=k12-browser.js?v='* && "$BRUIH" == *'k12://offline'* ]]
 BRUIB="$("$BIN" --call WB12 handle-http '{"method":"GET","path":"/k12-browser.js","body":""}' --cold "$TMP")"
-[[ "$BRUIB" == *'"status":200'* && "$BRUIB" == *'createElement'* && "$BRUIB" != *'innerHTML'* ]]
+[[ "$BRUIB" == *'"status":200'* && "$BRUIB" == *'createElement'* && "$BRUIB" == *'k12-pages-v1'* && "$BRUIB" == *'k12://offline'* && "$BRUIB" != *'innerHTML'* ]]
 BRUIC="$("$BIN" --call WB12 handle-http '{"method":"GET","path":"/k12-media.js","body":""}' --cold "$TMP")"
-[[ "$BRUIC" == *'"status":200'* && "$BRUIC" == *'k12-media-offline-v1'* && "$BRUIC" == *'/api/audio/transcribe'* && "$BRUIC" != *'innerHTML'* ]]
+[[ "$BRUIC" == *'"status":200'* && "$BRUIC" == *'k12-media-offline-v1'* && "$BRUIC" == *'/api/audio/transcribe'* && "$BRUIC" == *'Load Local'* && "$BRUIC" == *'phone_direct_'* && "$BRUIC" != *'innerHTML'* ]]
 PVOUT="$("$BIN" --call PV12 provenance-report --cold "$TMP")"
 [[ "$PVOUT" == *'"owner":"BETO.GROUP LLC"'* && "$PVOUT" == *'"fabric_dna_sha256":"'* && "$PVOUT" == *'"ok":true'* ]]
 TLPOL="$("$BIN" --call TL12 fetch-policy 'www.youtube.com' --cold "$TMP")"
