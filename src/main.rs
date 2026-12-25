@@ -458,7 +458,7 @@ enum OpId {
     Map, Filter, Fold, Any, All, Contains, IndexOf, LastIndexOf, ExtractNums, EvalArith,
     Lower, Upper, Trim, Split, Join, StartsWith, Replace, Chars, CharCode, FromCharCode, Range,
     NowSecs, Str, Num, JsonParse, JsonStr, Sha256, Intern, Word, WordId, LexiconStats,
-    CallGrid, GridData, GridSetData, GridMapGet, GridMapPut, GridMapPut2, GridSave, GridIds, GridMeta, GridSrc, GridDefine, TryGridDefine,
+    CallGrid, GridData, GridSetData, GridMapGet, GridMapPut, GridMapPut2, GridSave, GridIds, GridMeta, GridSrc, GridDefine, TryGridDefine, GridDelete,
 }
 
 impl OpId {
@@ -488,7 +488,7 @@ impl OpId {
             "call-grid" => Self::CallGrid, "grid-data" => Self::GridData, "grid-set-data" => Self::GridSetData,
             "grid-map-get" => Self::GridMapGet, "grid-map-put" => Self::GridMapPut, "grid-map-put2" => Self::GridMapPut2,
             "grid-save" => Self::GridSave, "grid-ids" => Self::GridIds, "grid-meta" => Self::GridMeta,
-            "grid-src" => Self::GridSrc, "grid-define" => Self::GridDefine, "try-grid-define" => Self::TryGridDefine,
+            "grid-src" => Self::GridSrc, "grid-define" => Self::GridDefine, "try-grid-define" => Self::TryGridDefine, "grid-delete" => Self::GridDelete,
             _ => return None,
         })
     }
@@ -1223,6 +1223,19 @@ impl GridFabric {
                     Ok(GridVal::Map(m))
                 }
             },
+            OpId::GridDelete => {
+                let gid = g(0).as_str_owned();
+                let mut m = BTreeMap::new();
+                if self.grids.remove(&gid).is_some() {
+                    if let Some(ref p) = self.cold_path.clone() { self.save_cold(p)?; }
+                    m.insert("ok".into(), GridVal::Bool(true));
+                    m.insert("deleted".into(), GridVal::Str(gid));
+                } else {
+                    m.insert("ok".into(), GridVal::Bool(false));
+                    m.insert("error".into(), GridVal::Str(format!("grid not found: {gid}")));
+                }
+                Ok(GridVal::Map(m))
+            }
         }
     }
 
@@ -1822,6 +1835,23 @@ mod tests {
         assert_eq!(reader.call_grid("EXT12", "ping", &[]).unwrap().as_i64(), 42);
         assert!(!reader.refresh_if_stale().unwrap(), "second check with unchanged disk must not reload");
 
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn grid_delete_removes_and_persists() {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("k12_pure_del_{}_{}.k12f", std::process::id(), stamp));
+        let mut fab = GridFabric::default();
+        fab.cold_path = Some(path.clone());
+        fab.define_grid_atomic("DEL1", 1, "(grid \"DEL1\" (sphere 1) (fn v () 9) (test \"ok\" (== (v) 9)))").unwrap();
+        let miss = fab.apply_op(OpId::GridDelete, &[GridVal::Str("NOPE".into())], 0).unwrap();
+        assert_eq!(miss.to_json(), "{\"error\":\"grid not found: NOPE\",\"ok\":false}");
+        let ok = fab.apply_op(OpId::GridDelete, &[GridVal::Str("DEL1".into())], 0).unwrap();
+        assert_eq!(ok.to_json(), "{\"deleted\":\"DEL1\",\"ok\":true}");
+        assert!(fab.grids.get("DEL1").is_none());
+        let rel = GridFabric::open_cold(&path).unwrap();
+        assert!(rel.grids.get("DEL1").is_none(), "deleted grid must not persist in K12F v2");
         let _ = fs::remove_file(&path);
     }
 }
