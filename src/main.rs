@@ -1475,6 +1475,10 @@ fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, 
     }
     let mut body_buf = vec![0u8; content_len];
     if content_len > 0 { let _ = reader.read_exact(&mut body_buf); }
+    if method == "GET" && (path == "/api/media/dl" || path == "/components/k12-pure/api/media/dl") {
+        handle_media_download(raw_path, writer);
+        return true;
+    }
     let body = String::from_utf8_lossy(&body_buf).to_string();
     let mut req = BTreeMap::new();
     req.insert("method".into(), GridVal::Str(method.to_string()));
@@ -1627,6 +1631,153 @@ fn parse_curl_http_output(raw: &[u8], orig_url: &str) -> (String, bool, String, 
     (eff_url, embeddable, content_type, rem.to_vec())
 }
 
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => { out.push(b' '); i += 1; }
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+                if let Ok(v) = u8::from_str_radix(hex, 16) {
+                    out.push(v);
+                    i += 3;
+                } else {
+                    out.push(bytes[i]);
+                    i += 1;
+                }
+            }
+            b => { out.push(b); i += 1; }
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn sanitize_dl_name(s: &str) -> String {
+    let clean: String = s.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(48)
+        .collect();
+    if clean.is_empty() { "k12_video".into() } else { clean }
+}
+
+fn is_allowed_media_cdn_host(host: &str) -> bool {
+    let h = host.to_ascii_lowercase();
+    const EXACTS: &[&str] = &["tikwm.com", "v.redd.it", "preview.redd.it", "video.bsky.app", "cdn.bsky.app"];
+    const SUFFIXES: &[&str] = &[
+        ".googlevideo.com", ".cdninstagram.com", ".fbcdn.net", ".twimg.com",
+        ".tiktokcdn.com", ".tiktokcdn-us.com", ".tiktokcdn-eu.com", ".tiktokv.com",
+        ".tikwm.com", ".vimeocdn.com",
+    ];
+    EXACTS.contains(&h.as_str()) || SUFFIXES.iter().any(|s| h.ends_with(s))
+}
+
+fn write_simple_json<W: Write>(writer: &mut W, status: &str, body: &str) {
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = writer.write_all(head.as_bytes());
+    let _ = writer.write_all(body.as_bytes());
+    let _ = writer.flush();
+}
+
+fn handle_media_download<W: Write>(raw_path: &str, writer: &mut W) {
+    let qs = raw_path.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let mut url = String::new();
+    let mut name = String::from("k12_video");
+    for pair in qs.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            match k {
+                "u" => url = percent_decode(v),
+                "n" => name = sanitize_dl_name(&percent_decode(v)),
+                _ => {}
+            }
+        }
+    }
+    let u = url.trim();
+    let valid_shape = !u.is_empty()
+        && u.len() <= 4096
+        && u.to_ascii_lowercase().starts_with("https://")
+        && !u.starts_with('-')
+        && !u.contains(['\r', '\n', '\0']);
+    let allowed = if valid_shape {
+        match extract_fetch_host(u) {
+            Some(h) => is_blocked_fetch_host(&h, false).is_none() && is_allowed_media_cdn_host(&h),
+            None => false,
+        }
+    } else {
+        false
+    };
+    if !allowed {
+        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_media_host\"}");
+        return;
+    }
+    let mut child = match std::process::Command::new("curl")
+        .args([
+            "-fsSL",
+            "--max-time", "60",
+            "--max-filesize", "62914560",
+            "--proto", "=https",
+            "--proto-redir", "=https",
+            "-A", "K12-Pure-BR12/0.4.5",
+            "--", u,
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => {
+            write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"spawn_failed\"}");
+            return;
+        }
+    };
+    let Some(mut out) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"pipe_failed\"}");
+        return;
+    };
+    let mut buf = [0u8; 16384];
+    let first = match out.read(&mut buf) {
+        Ok(n) => n,
+        Err(_) => 0,
+    };
+    if first == 0 {
+        let _ = child.wait();
+        write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"empty_stream\"}");
+        return;
+    }
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Disposition: attachment; filename=\"{name}.mp4\"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    );
+    if writer.write_all(head.as_bytes()).is_err() || writer.write_all(&buf[..first]).is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return;
+    }
+    let mut total = first;
+    const MAX_STREAM: usize = 62_914_560;
+    while total < MAX_STREAM {
+        match out.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let take = n.min(MAX_STREAM - total);
+                if writer.write_all(&buf[..take]).is_err() {
+                    let _ = child.kill();
+                    break;
+                }
+                total += take;
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = writer.flush();
+    let _ = child.wait();
+}
+
 fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: bool) -> GridVal {
     let url = raw_url.trim();
     if url.is_empty() || url.len() > 2048 || url.starts_with('-') || url.contains(['\r', '\n', '\0']) {
@@ -1643,7 +1794,7 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
         let mut c = std::process::Command::new(&cmd);
         c.arg(url)
             .env("K12_FETCH_URL", url)
-            .env("K12_FETCH_MAX_BYTES", "786432");
+            .env("K12_FETCH_MAX_BYTES", "1200000");
         if let Some(b) = post_body {
             c.env("K12_FETCH_METHOD", "POST").env("K12_FETCH_BODY", b);
         }
@@ -1658,10 +1809,15 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
             "--max-filesize", "2097152",
             "--proto", "=http,https",
             "--proto-redir", "=http,https",
-            "-A", "K12-Pure-BR12/0.4.4",
+            "-A", "K12-Pure-BR12/0.4.5",
         ]);
         if let Some(b) = post_body {
             c.args(["-X", "POST", "-H", "Content-Type: application/json", "-d", b]);
+        } else {
+            c.args([
+                "-H", "Accept: text/html,application/xhtml+xml,application/json,*/*;q=0.8",
+                "-H", "Sec-Fetch-Mode: navigate",
+            ]);
         }
         c.args(["--", url]);
         ("curl", c.output())
@@ -1690,7 +1846,7 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
             } else {
                 (url.to_string(), false, String::new(), out.stdout)
             };
-            let cap = body_bytes.len().min(786_432);
+            let cap = body_bytes.len().min(1_200_000);
             let body = String::from_utf8_lossy(&body_bytes[..cap]).to_string();
             let mut m = BTreeMap::new();
             m.insert("ok".into(), GridVal::Bool(true));
@@ -2227,6 +2383,39 @@ mod tests {
         let ro = b"HTTP/2 200\r\nContent-Type: text/html\r\nContent-Security-Policy-Report-Only: frame-ancestors 'none'\r\n\r\n<p>ok</p>\n__K12_EFF_URL__https://b.example/";
         let (_, emb_ro, _, _) = parse_curl_http_output(ro, "https://b.example");
         assert!(emb_ro);
+    }
+
+    #[test]
+    fn media_download_allowlist_and_percent_decode() {
+        for ok_h in [
+            "rr3---sn-4g5e.googlevideo.com",
+            "scontent-fra3-2.cdninstagram.com",
+            "video-fra9-1.xx.fbcdn.net",
+            "video.twimg.com",
+            "v19.tiktokcdn-us.com",
+            "v16.tiktokcdn.com",
+            "p16.tiktokcdn-eu.com",
+            "www.tikwm.com",
+            "tikwm.com",
+            "vod-progressive.akamaized.vimeocdn.com",
+            "v.redd.it",
+            "video.bsky.app",
+            "cdn.bsky.app",
+        ] {
+            assert!(is_allowed_media_cdn_host(ok_h), "should allow {ok_h}");
+        }
+        for bad_h in [
+            "dev.beto.group",
+            "127.0.0.1",
+            "169.254.169.254",
+            "evil.com",
+            "googlevideo.com.evil.com",
+        ] {
+            assert!(!is_allowed_media_cdn_host(bad_h), "should block {bad_h}");
+        }
+        assert_eq!(percent_decode("https%3A%2F%2Fvideo.twimg.com%2Fa+b%26c%3D1"), "https://video.twimg.com/a b&c=1");
+        assert_eq!(sanitize_dl_name("../../my_reel-1!@#"), "my_reel-1");
+        assert_eq!(sanitize_dl_name("!!!"), "k12_video");
     }
 
     #[test]

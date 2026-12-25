@@ -44,7 +44,11 @@ BRSSRF="$("$BIN" --call BR12_NET check-url http://169.254.169.254/latest --cold 
 [[ "$BRSSRF" == *'blocked_ssrf_host'* ]]
 BRPRIV="$("$BIN" --call BR12_NET check-url https://dev.beto.group/ --cold "$TMP")"
 [[ "$BRPRIV" == *'blocked_private_domain'* ]]
-echo "PASS AD12 audit-network + BR12_NET fast-path/SSRF/private-domain guards"
+BRAD="$("$BIN" --call BR12_NET check-url https://googleads.g.doubleclick.net/pagead/ads --cold "$TMP")"
+[[ "$BRAD" == *'blocked_ad_domain'* ]]
+BRAD_DOC="$("$BIN" --call BR12_AD prepare-doc https://example.com/ '<head></head><script src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script><p>ok</p>' '' --cold "$TMP")"
+[[ "$BRAD_DOC" == *'"ads_blocked":1'* && "$BRAD_DOC" == *'k12Ads'* ]]
+echo "PASS AD12 audit-network + BR12_NET fast-path/SSRF/private-domain + BR12_AD adblock"
 
 [[ "$("$BIN" --call WA12 wasm-magic-ok AE12 pct-of --cold "$TMP")" == "true" ]]
 [[ "$("$BIN" --call RV12 eval-expr-a0 '["a","b"]' '(+ (* a b) 7)' '[6,5]' --cold "$TMP")" == "37" ]]
