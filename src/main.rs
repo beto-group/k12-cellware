@@ -1571,7 +1571,7 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
         let mut c = std::process::Command::new(&cmd);
         c.arg(url)
             .env("K12_FETCH_URL", url)
-            .env("K12_FETCH_MAX_BYTES", "65536");
+            .env("K12_FETCH_MAX_BYTES", "393216");
         if let Some(b) = post_body {
             c.env("K12_FETCH_METHOD", "POST").env("K12_FETCH_BODY", b);
         }
@@ -1580,8 +1580,8 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
         let mut c = std::process::Command::new("curl");
         c.args([
             "-fsSL",
-            "--max-time", "8",
-            "--max-filesize", "65536",
+            "--max-time", "10",
+            "--max-filesize", "524288",
             "--proto", "=http,https",
             "--proto-redir", "=http,https",
             "-A", "K12-Pure-BR12/0.4.0",
@@ -1604,7 +1604,7 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
             host_http_fetch_err(url, driver, &snippet)
         }
         Ok(out) => {
-            let cap = out.stdout.len().min(65_536);
+            let cap = out.stdout.len().min(393_216);
             let body = String::from_utf8_lossy(&out.stdout[..cap]).to_string();
             let mut m = BTreeMap::new();
             m.insert("ok".into(), GridVal::Bool(true));
