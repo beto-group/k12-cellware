@@ -14,11 +14,24 @@ if [[ ! -f "$COLD" ]]; then
   exit 1
 fi
 
-TMP="$(mktemp /tmp/k12_pure_release_XXXXXX.k12f)"
-TMP_B="$(mktemp /tmp/k12_pure_mesh_XXXXXX.k12f)"
+TMP="$(mktemp /tmp/k12_pure_release_XXXXXX)"
+TMP_B="$(mktemp /tmp/k12_pure_mesh_XXXXXX)"
 trap 'rm -f "$TMP" "$TMP_B"' EXIT
 cp "$COLD" "$TMP"
 cp "$COLD" "$TMP_B"
+
+echo "=== 0. Kernel Purity Gate (src/main.rs before #[cfg(test)]) ==="
+if [[ -f "$DIR/src/main.rs" ]]; then
+  NONTEST="$(awk '/^#\[cfg\(test\)\]/{exit} {print}' "$DIR/src/main.rs")"
+  NT_LINES="$(printf '%s\n' "$NONTEST" | wc -l | tr -d ' ')"
+  echo "non_test_lines=$NT_LINES"
+  [[ "$NT_LINES" -le 2260 ]]
+  if printf '%s\n' "$NONTEST" | grep -qE "youtube\.com|googlevideo\.com|youtu\.be|piped\.private|cdninstagram|fbcdn|twimg|tiktokcdn|tikwm|vimeocdn|/api/media/dl|/api/proxy/asset|/api/browser/|/api/studio/|font/woff2|image/webp|application/font-woff|dev\.beto\.group"; then
+    echo "ERROR: Kernel Purity Gate failed — forbidden domain/route/MIME literal in non-test src/main.rs" >&2
+    exit 1
+  fi
+  echo "PASS Kernel Purity Gate (0 forbidden strings, $NT_LINES <= 2260 lines)"
+fi
 
 echo "=== 1. Canonical --verify-all (native Rust) ==="
 VOUT="$("$BIN" --verify-all "$COLD")"
@@ -54,7 +67,16 @@ BRSKIN="$("$BIN" --call BR12_SKIN render-site "$BRDNA" --cold "$TMP")"
 [[ "$BRSKIN" == *'K12 UI'* && "$BRSKIN" == *'id=bSave'* && "$BRSKIN" == *'id=bRaw'* ]]
 BRUIB="$("$BIN" --call WB12 handle-http '{"method":"GET","path":"/k12-browser.js","body":""}' --cold "$TMP")"
 [[ "$BRUIB" == *'"status":200'* && "$BRUIB" == *'createElement'* && "$BRUIB" != *'innerHTML'* ]]
-echo "PASS AD12 audit-network + BR12_NET + BR12_AD + BR12_DNA/BR12_SKIN + BR12_UI_B"
+BRUIC="$("$BIN" --call WB12 handle-http '{"method":"GET","path":"/k12-media.js","body":""}' --cold "$TMP")"
+[[ "$BRUIC" == *'"status":200'* && "$BRUIC" == *'k12-media-offline-v1'* && "$BRUIC" == *'/api/audio/transcribe'* && "$BRUIC" != *'innerHTML'* ]]
+PVOUT="$("$BIN" --call PV12 provenance-report --cold "$TMP")"
+[[ "$PVOUT" == *'"owner":"BETO.GROUP LLC"'* && "$PVOUT" == *'"fabric_dna_sha256":"'* && "$PVOUT" == *'"ok":true'* ]]
+TLPOL="$("$BIN" --call TL12 fetch-policy 'www.youtube.com' --cold "$TMP")"
+TLPIP="$("$BIN" --call TL12 fetch-policy 'proxy.piped.private.coffee' --cold "$TMP")"
+[[ "$TLPOL" == *'"ipv4":true'* && "$TLPIP" == *'"skip_range":true'* ]]
+ASOUT="$("$BIN" --call AS12 parse-captions '<tt><body><div><p begin="0" end="1">Pure grid audio</p></div></body></tt>' --cold "$TMP")"
+[[ "$ASOUT" == *'Pure grid audio'* ]]
+echo "PASS AD12 audit-network + BR12_NET/AD/DNA/SKIN/UI_B/UI_C + PV12 + TL12 + AS12"
 
 [[ "$("$BIN" --call WA12 wasm-magic-ok AE12 pct-of --cold "$TMP")" == "true" ]]
 [[ "$("$BIN" --call RV12 eval-expr-a0 '["a","b"]' '(+ (* a b) 7)' '[6,5]' --cold "$TMP")" == "37" ]]

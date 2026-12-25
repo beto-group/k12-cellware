@@ -1238,11 +1238,12 @@ impl GridFabric {
                 Ok(GridVal::Map(m))
             }
             OpId::HttpFetch => {
+                let url = g(0).as_str_owned();
                 let post = a.get(1).and_then(|v| match v {
                     GridVal::Null => None,
                     o => Some(o.as_str_owned()),
                 });
-                Ok(host_http_fetch(&g(0).as_str_owned(), post.as_deref()))
+                Ok(host_http_fetch(&url, post.as_deref(), Some(self)))
             }
         }
     }
@@ -1458,7 +1459,15 @@ fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, 
     let parts: Vec<&str> = req_line.split_whitespace().collect();
     let method = parts.first().copied().unwrap_or("GET");
     let raw_path = parts.get(1).copied().unwrap_or("/");
-    let path = raw_path.split('?').next().unwrap_or("/");
+    let (path, qs) = raw_path.split_once('?').unwrap_or((raw_path, ""));
+    let mut params_map = BTreeMap::new();
+    for pair in qs.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if !k.is_empty() {
+                params_map.insert(percent_decode(k), GridVal::Str(percent_decode(v)));
+            }
+        }
+    }
     let mut content_len = 0usize;
     let mut headers_map = BTreeMap::new();
     for _ in 0..64 {
@@ -1475,24 +1484,21 @@ fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, 
     }
     let mut body_buf = vec![0u8; content_len];
     if content_len > 0 { let _ = reader.read_exact(&mut body_buf); }
-    if method == "GET" && (path == "/api/media/dl" || path == "/components/k12-pure/api/media/dl") {
-        let range_hdr = headers_map.get("range").map(|v| v.as_str_owned());
-        handle_media_download(raw_path, range_hdr.as_deref(), writer);
-        return true;
-    }
-    if method == "GET" && (path == "/api/proxy/asset" || path == "/components/k12-pure/api/proxy/asset") {
-        handle_asset_proxy(raw_path, writer, fab);
-        return true;
-    }
     let body = String::from_utf8_lossy(&body_buf).to_string();
     let mut req = BTreeMap::new();
     req.insert("method".into(), GridVal::Str(method.to_string()));
     req.insert("path".into(), GridVal::Str(path.to_string()));
+    req.insert("query".into(), GridVal::Str(qs.to_string()));
+    req.insert("params".into(), GridVal::Map(params_map));
     req.insert("body".into(), GridVal::Str(body));
     req.insert("headers".into(), GridVal::Map(headers_map));
     req.insert("transport".into(), GridVal::Str(transport.to_string()));
     let (status, headers, resp_body) = match fab.call_grid("WB12", "handle-http", &[GridVal::Map(req)]) {
         Ok(GridVal::Map(m)) => {
+            if let Some(GridVal::Map(sp)) = m.get("stream_proxy") {
+                handle_stream_proxy(sp, writer, fab);
+                return true;
+            }
             let st = m.get("status").map(|v| v.as_i64()).unwrap_or(200);
             let bd = m.get("body").map(|v| v.as_str_owned()).unwrap_or_default();
             let mut hs = Vec::new();
@@ -1504,7 +1510,8 @@ fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, 
         Ok(v) => (200, "Content-Type: application/json\r\n".into(), v.to_json()),
         Err(e) => (500, "Content-Type: text/plain\r\n".into(), e),
     };
-    let head = format!("HTTP/1.1 {status} OK\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n", resp_body.len());
+    let reason = http_reason(status);
+    let head = format!("HTTP/1.1 {status} {reason}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n", resp_body.len());
     let _ = writer.write_all(head.as_bytes());
     let _ = writer.write_all(resp_body.as_bytes());
     let _ = writer.flush();
@@ -1550,10 +1557,22 @@ fn is_rfc1918_172(host: &str) -> bool {
     }
 }
 
-fn is_blocked_fetch_host(host: &str, allow_local: bool) -> Option<&'static str> {
-    if host.contains("dev.beto.group") {
-        return Some("blocked_private_domain");
+fn http_reason(code: i64) -> &'static str {
+    match code {
+        200 => "OK",
+        206 => "Partial Content",
+        302 => "Found",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        415 => "Unsupported Media Type",
+        426 => "Upgrade Required",
+        502 => "Bad Gateway",
+        _ => "OK",
     }
+}
+
+fn is_ssrf_ip_host(host: &str, allow_local: bool) -> Option<&'static str> {
     let is_always_ssrf = host == "metadata.google.internal"
         || host == "0.0.0.0"
         || host.starts_with("169.254.")
@@ -1659,34 +1678,47 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-fn sanitize_dl_name(s: &str) -> String {
-    let clean: String = s.chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .take(48)
-        .collect();
-    if clean.is_empty() { "k12_video".into() } else { clean }
+struct FetchPolicy {
+    blocked: bool,
+    ipv4: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
+    skip_range: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
+    media_cdn: bool,
+    ua: String,
 }
 
-fn is_allowed_media_cdn_host(host: &str) -> bool {
-    let h = host.to_ascii_lowercase();
-    const EXACTS: &[&str] = &[
-        "tikwm.com", "v.redd.it", "preview.redd.it", "video.bsky.app", "cdn.bsky.app",
-        "proxy.piped.private.coffee",
-    ];
-    const SUFFIXES: &[&str] = &[
-        ".googlevideo.com", ".cdninstagram.com", ".fbcdn.net", ".twimg.com",
-        ".tiktokcdn.com", ".tiktokcdn-us.com", ".tiktokcdn-eu.com", ".tiktokv.com",
-        ".tikwm.com", ".vimeocdn.com", ".piped.private.coffee",
-    ];
-    EXACTS.contains(&h.as_str()) || SUFFIXES.iter().any(|s| h.ends_with(s))
+impl Default for FetchPolicy {
+    fn default() -> Self {
+        Self { blocked: false, ipv4: false, skip_range: false, media_cdn: false, ua: "K12-Pure/1.0".into() }
+    }
 }
 
-fn is_valid_range_header(r: &str) -> bool {
+fn clean_hdr_val(s: &str, max_len: usize) -> String {
+    s.chars().filter(|c| !matches!(c, '\r' | '\n' | '\0')).take(max_len).collect()
+}
+
+fn clean_range_val(r: &str) -> Option<String> {
     let s = r.trim();
-    s.starts_with("bytes=")
-        && s.len() <= 64
-        && s.len() > 6
+    if s.starts_with("bytes=") && s.len() > 6 && s.len() <= 64
         && s[6..].bytes().all(|b| b.is_ascii_digit() || matches!(b, b'-' | b',' | b' '))
+    { Some(s.to_string()) } else { None }
+}
+
+fn query_grid_fetch_policy(fab: &mut GridFabric, host: &str) -> FetchPolicy {
+    match fab.call_grid("TL12", "fetch-policy", &[GridVal::Str(host.to_string())]) {
+        Ok(GridVal::Map(m)) => {
+            let ua = clean_hdr_val(&m.get("ua").map(|v| v.as_str_owned()).unwrap_or_default(), 96);
+            FetchPolicy {
+                blocked: m.get("blocked").map(|v| v.as_bool()).unwrap_or(false),
+                ipv4: m.get("ipv4").map(|v| v.as_bool()).unwrap_or(false),
+                skip_range: m.get("skip_range").map(|v| v.as_bool()).unwrap_or(false),
+                media_cdn: m.get("media_cdn").map(|v| v.as_bool()).unwrap_or(false),
+                ua: if ua.is_empty() { "K12-Pure/1.0".into() } else { ua },
+            }
+        }
+        _ => FetchPolicy::default(),
+    }
 }
 
 fn write_simple_json<W: Write>(writer: &mut W, status: &str, body: &str) {
@@ -1699,102 +1731,77 @@ fn write_simple_json<W: Write>(writer: &mut W, status: &str, body: &str) {
     let _ = writer.flush();
 }
 
-fn handle_media_download<W: Write>(raw_path: &str, range_hdr: Option<&str>, writer: &mut W) {
-    let qs = raw_path.split_once('?').map(|(_, q)| q).unwrap_or("");
-    let mut url = String::new();
-    let mut name = String::from("k12_video");
-    let mut inline = false;
-    for pair in qs.split('&') {
-        if let Some((k, v)) = pair.split_once('=') {
-            match k {
-                "u" => url = percent_decode(v),
-                "n" => name = sanitize_dl_name(&percent_decode(v)),
-                "inline" => inline = v == "1",
-                _ => {}
-            }
-        }
-    }
+fn handle_stream_proxy<W: Write>(sp: &BTreeMap<String, GridVal>, writer: &mut W, fab: &mut GridFabric) {
+    let get_s = |k: &str| sp.get(k).map(|v| v.as_str_owned()).unwrap_or_default();
+    let get_b = |k: &str| sp.get(k).map(|v| v.as_bool()).unwrap_or(false);
+    let (mode, url) = (get_s("mode"), get_s("url"));
     let u = url.trim();
-    let valid_shape = !u.is_empty()
-        && u.len() <= 4096
-        && u.to_ascii_lowercase().starts_with("https://")
-        && !u.starts_with('-')
-        && !u.contains(['\r', '\n', '\0']);
-    let allowed = if valid_shape {
-        match extract_fetch_host(u) {
-            Some(h) => is_blocked_fetch_host(&h, false).is_none() && is_allowed_media_cdn_host(&h),
-            None => false,
+    let err_host = if mode == "asset" { "{\"ok\":false,\"error\":\"blocked_asset_host\"}" } else { "{\"ok\":false,\"error\":\"blocked_media_host\"}" };
+    let valid = !u.is_empty() && u.len() <= 4096 && !u.starts_with('-') && !u.contains(['\r', '\n', '\0']);
+    let Some(host) = (if valid { extract_fetch_host(u) } else { None }) else { write_simple_json(writer, "403 Forbidden", err_host); return; };
+    if is_ssrf_ip_host(&host, false).is_some() { write_simple_json(writer, "403 Forbidden", err_host); return; }
+    let proto = if get_s("proto") == "=https" { "=https" } else { "=http,https" };
+    let (ipv4, ua_c) = (get_b("ipv4"), clean_hdr_val(&get_s("ua"), 96));
+    let ua = if ua_c.is_empty() { "K12-Pure/1.0" } else { ua_c.as_str() };
+    let max_time = sp.get("max_time").map(|v| v.as_i64()).unwrap_or(10).clamp(1, 60).to_string();
+    let max_bytes = sp.get("max_bytes").map(|v| v.as_i64()).unwrap_or(2_097_152).clamp(1, 62_914_560) as usize;
+    let max_bytes_s = max_bytes.to_string();
+    let (check_ads, check_ct_list, block_html) = (get_b("check_ads"), get_b("check_ct_list"), get_b("block_html"));
+    let cc_c = clean_hdr_val(&get_s("cache_control"), 64);
+    let cache_ctrl = if cc_c.is_empty() { "no-store" } else { cc_c.as_str() };
+    if check_ct_list || check_ads {
+        let mut cmd = std::process::Command::new("curl");
+        if ipv4 { cmd.arg("-4"); }
+        let out = match cmd.args(["-fsSL", "-i", "-w", "\n__K12_EFF_URL__%{url_effective}", "--max-time", &max_time, "--max-filesize", &max_bytes_s, "--proto", proto, "--proto-redir", proto, "-A", ua, "--", u]).output() {
+            Ok(o) if o.status.success() => o,
+            _ => { write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"asset_fetch_failed\"}"); return; }
+        };
+        let (eff_url, _emb, content_type, body_bytes) = parse_curl_http_output(&out.stdout, u);
+        if !extract_fetch_host(&eff_url).map(|eh| is_ssrf_ip_host(&eh, false).is_none() && !query_grid_fetch_policy(fab, &eh).blocked).unwrap_or(false) {
+            write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_asset_host\"}"); return;
         }
-    } else {
-        false
-    };
-    if !allowed {
-        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_media_host\"}");
+        if check_ads && matches!(fab.call_grid("BR12_AD", "is-ad-url", &[GridVal::Str(eff_url)]), Ok(GridVal::Bool(true))) {
+            write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_ad_asset\"}"); return;
+        }
+        if check_ct_list && !matches!(fab.call_grid("TL12", "is-allowed-asset-ct", &[GridVal::Str(content_type.clone())]), Ok(GridVal::Bool(true))) {
+            write_simple_json(writer, "415 Unsupported Media Type", "{\"ok\":false,\"error\":\"blocked_asset_type\"}"); return;
+        }
+        let ct_base = clean_hdr_val(content_type.split(';').next().unwrap_or(""), 80).to_ascii_lowercase();
+        let cap = body_bytes.len().min(max_bytes);
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {ct_base}\r\nContent-Length: {cap}\r\nAccess-Control-Allow-Origin: *\r\nX-Content-Type-Options: nosniff\r\nCache-Control: {cache_ctrl}\r\nConnection: close\r\n\r\n");
+        let _ = writer.write_all(head.as_bytes()); let _ = writer.write_all(&body_bytes[..cap]); let _ = writer.flush();
         return;
     }
     let mut cmd = std::process::Command::new("curl");
-    cmd.args([
-        "-fsSL",
-        "-i",
-        "--max-time", "60",
-        "--max-filesize", "62914560",
-        "--proto", "=https",
-        "--proto-redir", "=https",
-        "-A", "K12-Pure-BR12/0.5.1",
-    ]);
-    if let Some(rg) = range_hdr.filter(|r| is_valid_range_header(r)) {
-        cmd.args(["-H", &format!("Range: {}", rg.trim())]);
-    }
-    let mut child = match cmd
-        .args(["--", u])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-    {
+    if ipv4 { cmd.arg("-4"); }
+    cmd.args(["-fsSL", "-i", "--max-time", &max_time, "--max-filesize", &max_bytes_s, "--proto", proto, "--proto-redir", proto, "-A", ua]);
+    if let Some(rg) = clean_range_val(&get_s("range")) { cmd.args(["-H", &format!("Range: {rg}")]); }
+    let mut child = match cmd.args(["--", u]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn() {
         Ok(c) => c,
-        Err(_) => {
-            write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"spawn_failed\"}");
-            return;
-        }
+        Err(_) => { write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"spawn_failed\"}"); return; }
     };
-    let Some(mut out) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"pipe_failed\"}");
-        return;
-    };
-    let mut hdr_buf = Vec::with_capacity(4096);
-    let mut tmp = [0u8; 4096];
+    let Some(mut out) = child.stdout.take() else { let _ = child.kill(); let _ = child.wait(); write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"pipe_failed\"}"); return; };
+    let default_ct = clean_hdr_val(&get_s("default_ct"), 64);
+    let (mut hdr_buf, mut tmp) = (Vec::with_capacity(4096), [0u8; 4096]);
     let (status_line, content_type, content_range, content_length, body_start) = loop {
-        let mut off = 0usize;
-        let mut done: Option<(String, String, Option<String>, Option<String>, usize)> = None;
+        let (mut off, mut done) = (0usize, None);
         while off < hdr_buf.len() && hdr_buf[off..].starts_with(b"HTTP/") {
-            let sep_crlf = find_subseq(&hdr_buf[off..], b"\r\n\r\n").map(|p| (p, 4usize));
-            let sep_lf = find_subseq(&hdr_buf[off..], b"\n\n").map(|p| (p, 2usize));
-            let sep = match (sep_crlf, sep_lf) {
+            let sep = match (find_subseq(&hdr_buf[off..], b"\r\n\r\n").map(|p| (p, 4usize)), find_subseq(&hdr_buf[off..], b"\n\n").map(|p| (p, 2usize))) {
                 (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                (None, None) => None,
+                (a, b) => a.or(b),
             };
             let Some((pos, slen)) = sep else { break; };
             let block = String::from_utf8_lossy(&hdr_buf[off..off + pos]).to_string();
             off += pos + slen;
             let mut lines = block.lines();
-            let first = lines.next().unwrap_or("HTTP/1.1 200 OK").trim();
-            let code = first.split_whitespace().nth(1).unwrap_or("200");
-            if matches!(code, "100" | "301" | "302" | "303" | "307" | "308") {
-                continue;
-            }
+            let code = lines.next().unwrap_or("HTTP/1.1 200 OK").split_whitespace().nth(1).unwrap_or("200");
+            if matches!(code, "100" | "301" | "302" | "303" | "307" | "308") { continue; }
             let st = if code == "206" { "206 Partial Content" } else { "200 OK" };
-            let mut ct = String::from("video/mp4");
-            let mut cr: Option<String> = None;
-            let mut cl: Option<String> = None;
+            let (mut ct, mut cr, mut cl) = (if default_ct.is_empty() { "application/octet-stream".into() } else { default_ct.clone() }, None, None);
             for line in lines {
                 if let Some((k, v)) = line.split_once(':') {
-                    let kl = k.trim().to_ascii_lowercase();
-                    let vt: String = v.trim().chars().filter(|c| !matches!(c, '\r' | '\n')).collect();
-                    match kl.as_str() {
+                    let vt = clean_hdr_val(v.trim(), 160);
+                    match k.trim().to_ascii_lowercase().as_str() {
                         "content-type" if !vt.is_empty() => ct = vt,
                         "content-range" if !vt.is_empty() => cr = Some(vt),
                         "content-length" if !vt.is_empty() && vt.chars().all(|c| c.is_ascii_digit()) => cl = Some(vt),
@@ -1802,190 +1809,40 @@ fn handle_media_download<W: Write>(raw_path: &str, range_hdr: Option<&str>, writ
                     }
                 }
             }
-            done = Some((st.to_string(), ct, cr, cl, off));
-            break;
+            done = Some((st.to_string(), ct, cr, cl, off)); break;
         }
-        if let Some(res) = done {
-            break res;
-        }
-        if hdr_buf.len() >= 32_768 {
-            let _ = child.kill();
-            let _ = child.wait();
-            write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"bad_upstream_headers\"}");
-            return;
-        }
+        if let Some(res) = done { break res; }
+        if hdr_buf.len() >= 32_768 { let _ = child.kill(); let _ = child.wait(); write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"bad_upstream_headers\"}"); return; }
         match out.read(&mut tmp) {
-            Ok(0) => {
-                let _ = child.wait();
-                write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"empty_stream\"}");
-                return;
-            }
+            Ok(0) => { let _ = child.wait(); write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"empty_stream\"}"); return; }
             Ok(n) => hdr_buf.extend_from_slice(&tmp[..n]),
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"read_failed\"}");
-                return;
-            }
+            Err(_) => { let _ = child.kill(); let _ = child.wait(); write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"read_failed\"}"); return; }
         }
     };
-    let ct_clean = content_type.split(';').next().unwrap_or("video/mp4").trim().to_ascii_lowercase();
-    if ct_clean.contains("text/html") {
-        let _ = child.kill();
-        let _ = child.wait();
-        write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"blocked_html_media\"}");
-        return;
-    }
-    let ct_out = if ct_clean.is_empty() { "video/mp4" } else { ct_clean.as_str() };
-    let mut head = format!(
-        "HTTP/1.1 {status_line}\r\nContent-Type: {ct_out}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n"
-    );
-    if let Some(cr) = content_range {
-        head.push_str(&format!("Content-Range: {cr}\r\n"));
-    }
-    if let Some(cl) = content_length {
-        head.push_str(&format!("Content-Length: {cl}\r\n"));
-    }
-    if !inline {
-        head.push_str(&format!("Content-Disposition: attachment; filename=\"{name}.mp4\"\r\n"));
-    }
+    let ct_clean = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    if block_html && ct_clean.contains("text/html") { let _ = child.kill(); let _ = child.wait(); write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"blocked_html_media\"}"); return; }
+    let ct_out = if ct_clean.is_empty() { "application/octet-stream" } else { ct_clean.as_str() };
+    let mut head = format!("HTTP/1.1 {status_line}\r\nContent-Type: {ct_out}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nX-Content-Type-Options: nosniff\r\nCache-Control: {cache_ctrl}\r\n");
+    if let Some(cr) = content_range { head.push_str(&format!("Content-Range: {cr}\r\n")); }
+    if let Some(cl) = content_length { head.push_str(&format!("Content-Length: {cl}\r\n")); }
+    let disp = clean_hdr_val(&get_s("disposition"), 128);
+    if !disp.is_empty() { head.push_str(&format!("Content-Disposition: {disp}\r\n")); }
     head.push_str("Connection: close\r\n\r\n");
-    if writer.write_all(head.as_bytes()).is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-        return;
-    }
+    if writer.write_all(head.as_bytes()).is_err() { let _ = child.kill(); let _ = child.wait(); return; }
     let rem = &hdr_buf[body_start..];
-    const MAX_STREAM: usize = 62_914_560;
-    let first = rem.len().min(MAX_STREAM);
-    if first > 0 && writer.write_all(&rem[..first]).is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-        return;
-    }
-    let mut total = first;
-    let mut buf = [0u8; 16384];
-    while total < MAX_STREAM {
+    let first = rem.len().min(max_bytes);
+    if first > 0 && writer.write_all(&rem[..first]).is_err() { let _ = child.kill(); let _ = child.wait(); return; }
+    let (mut total, mut buf) = (first, [0u8; 16384]);
+    while total < max_bytes {
         match out.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                let take = n.min(MAX_STREAM - total);
-                if writer.write_all(&buf[..take]).is_err() {
-                    let _ = child.kill();
-                    break;
-                }
-                total += take;
-            }
-            Err(_) => break,
+            Ok(0) | Err(_) => break,
+            Ok(n) => { let t = n.min(max_bytes - total); if writer.write_all(&buf[..t]).is_err() { let _ = child.kill(); break; } total += t; }
         }
     }
-    let _ = writer.flush();
-    let _ = child.wait();
+    let _ = writer.flush(); let _ = child.wait();
 }
 
-fn is_allowed_passive_asset_ct(ct: &str) -> bool {
-    let base = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-    matches!(
-        base.as_str(),
-        "text/css"
-            | "image/png"
-            | "image/jpeg"
-            | "image/jpg"
-            | "image/webp"
-            | "image/gif"
-            | "image/avif"
-            | "image/x-icon"
-            | "image/vnd.microsoft.icon"
-            | "font/woff2"
-            | "font/woff"
-            | "font/ttf"
-            | "font/otf"
-            | "application/font-woff"
-            | "application/font-woff2"
-    )
-}
-
-fn handle_asset_proxy<W: Write>(raw_path: &str, writer: &mut W, fab: &mut GridFabric) {
-    let qs = raw_path.split_once('?').map(|(_, q)| q).unwrap_or("");
-    let mut url = String::new();
-    for pair in qs.split('&') {
-        if let Some((k, v)) = pair.split_once('=') {
-            if k == "u" {
-                url = percent_decode(v);
-            }
-        }
-    }
-    let u = url.trim();
-    let low = u.to_ascii_lowercase();
-    let valid_shape = !u.is_empty()
-        && u.len() <= 2048
-        && (low.starts_with("http://") || low.starts_with("https://"))
-        && !u.starts_with('-')
-        && !u.contains(['\r', '\n', '\0']);
-    let host_ok = if valid_shape {
-        match extract_fetch_host(u) {
-            Some(h) => is_blocked_fetch_host(&h, false).is_none(),
-            None => false,
-        }
-    } else {
-        false
-    };
-    if !host_ok {
-        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_asset_host\"}");
-        return;
-    }
-    if matches!(fab.call_grid("BR12_AD", "is-ad-url", &[GridVal::Str(u.to_string())]), Ok(GridVal::Bool(true))) {
-        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_ad_asset\"}");
-        return;
-    }
-    let out = match std::process::Command::new("curl")
-        .args([
-            "-fsSL",
-            "-i",
-            "-w", "\n__K12_EFF_URL__%{url_effective}",
-            "--max-time", "8",
-            "--max-filesize", "2097152",
-            "--proto", "=http,https",
-            "--proto-redir", "=http,https",
-            "-A", "K12-Pure-BR12/0.5.0",
-            "--", u,
-        ])
-        .output()
-    {
-        Ok(o) if o.status.success() => o,
-        _ => {
-            write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"asset_fetch_failed\"}");
-            return;
-        }
-    };
-    let (eff_url, _emb, content_type, body_bytes) = parse_curl_http_output(&out.stdout, u);
-    let eff_ok = match extract_fetch_host(&eff_url) {
-        Some(eh) => is_blocked_fetch_host(&eh, false).is_none(),
-        None => false,
-    };
-    if !eff_ok {
-        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_asset_host\"}");
-        return;
-    }
-    if matches!(fab.call_grid("BR12_AD", "is-ad-url", &[GridVal::Str(eff_url)]), Ok(GridVal::Bool(true))) {
-        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_ad_asset\"}");
-        return;
-    }
-    if !is_allowed_passive_asset_ct(&content_type) {
-        write_simple_json(writer, "415 Unsupported Media Type", "{\"ok\":false,\"error\":\"blocked_asset_type\"}");
-        return;
-    }
-    let ct_base = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-    let cap = body_bytes.len().min(2_097_152);
-    let head = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {ct_base}\r\nContent-Length: {cap}\r\nAccess-Control-Allow-Origin: *\r\nX-Content-Type-Options: nosniff\r\nCache-Control: public, max-age=300\r\nConnection: close\r\n\r\n"
-    );
-    let _ = writer.write_all(head.as_bytes());
-    let _ = writer.write_all(&body_bytes[..cap]);
-    let _ = writer.flush();
-}
-
-fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: bool) -> GridVal {
+fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: bool, mut fab: Option<&mut GridFabric>) -> GridVal {
     let url = raw_url.trim();
     if url.is_empty() || url.len() > 2048 || url.starts_with('-') || url.contains(['\r', '\n', '\0']) {
         return host_http_fetch_err(url, "guard", "invalid_url");
@@ -1993,8 +1850,12 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
     let Some(host) = extract_fetch_host(url) else {
         return host_http_fetch_err(url, "guard", "invalid_scheme");
     };
-    if let Some(reason) = is_blocked_fetch_host(&host, allow_local) {
+    if let Some(reason) = is_ssrf_ip_host(&host, allow_local) {
         return host_http_fetch_err(url, "guard", reason);
+    }
+    let pol = fab.as_deref_mut().map(|f| query_grid_fetch_policy(f, &host)).unwrap_or_default();
+    if pol.blocked {
+        return host_http_fetch_err(url, "guard", "blocked_private_domain");
     }
     let plugin = std::env::var("K12_FETCH_PLUGIN").ok().filter(|s| !s.trim().is_empty());
     let (driver, out_res) = if let Some(cmd) = plugin {
@@ -2010,23 +1871,12 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
         ("plugin", c.output())
     } else {
         let mut c = std::process::Command::new("curl");
-        c.args([
-            "-fsSL",
-            "-i",
-            "-w", "\n__K12_EFF_URL__%{url_effective}",
-            "--max-time", "10",
-            "--max-filesize", "2097152",
-            "--proto", "=http,https",
-            "--proto-redir", "=http,https",
-            "-A", "K12-Pure-BR12/0.5.0",
-        ]);
+        if pol.ipv4 { c.arg("-4"); }
+        c.args(["-fsSL", "-i", "-w", "\n__K12_EFF_URL__%{url_effective}", "--max-time", "10", "--max-filesize", "2097152", "--proto", "=http,https", "--proto-redir", "=http,https", "-A", &pol.ua]);
         if let Some(b) = post_body {
             c.args(["-X", "POST", "-H", "Content-Type: application/json", "-d", b]);
         } else {
-            c.args([
-                "-H", "Accept: text/html,application/xhtml+xml,application/json,*/*;q=0.8",
-                "-H", "Sec-Fetch-Mode: navigate",
-            ]);
+            c.args(["-H", "Accept: text/html,application/xhtml+xml,application/json,*/*;q=0.8", "-H", "Sec-Fetch-Mode: navigate"]);
         }
         c.args(["--", url]);
         ("curl", c.output())
@@ -2051,8 +1901,11 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
                 let Some(eh) = extract_fetch_host(&parsed.0) else {
                     return host_http_fetch_err(&parsed.0, "guard", "invalid_scheme");
                 };
-                if let Some(reason) = is_blocked_fetch_host(&eh, allow_local) {
+                if let Some(reason) = is_ssrf_ip_host(&eh, allow_local) {
                     return host_http_fetch_err(&parsed.0, "guard", reason);
+                }
+                if fab.as_deref_mut().map(|f| query_grid_fetch_policy(f, &eh).blocked).unwrap_or(false) {
+                    return host_http_fetch_err(&parsed.0, "guard", "blocked_private_domain");
                 }
                 parsed
             } else {
@@ -2074,11 +1927,11 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
     }
 }
 
-fn host_http_fetch(raw_url: &str, post_body: Option<&str>) -> GridVal {
+fn host_http_fetch(raw_url: &str, post_body: Option<&str>, fab: Option<&mut GridFabric>) -> GridVal {
     let allow_local = std::env::var("K12_FETCH_ALLOW_LOCAL")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
-    host_http_fetch_opts(raw_url, post_body, allow_local)
+    host_http_fetch_opts(raw_url, post_body, allow_local, fab)
 }
 
 fn handle_http_conn(mut stream: TcpStream, fab: &mut GridFabric, transport: &str) {
@@ -2540,15 +2393,16 @@ mod tests {
 
     #[test]
     fn http_fetch_guards_and_fetches_local() {
-        let priv_res = host_http_fetch_opts("https://dev.beto.group/secret", None, false).to_json();
+        let mut fab = GridFabric::open_cold(&PathBuf::from("k12_cold.k12f")).expect("open cold");
+        let priv_res = host_http_fetch_opts("https://dev.beto.group/secret", None, false, Some(&mut fab)).to_json();
         assert!(priv_res.contains("\"blocked_private_domain\""), "{priv_res}");
-        let sch_res = host_http_fetch_opts("file:///etc/passwd", None, false).to_json();
+        let sch_res = host_http_fetch_opts("file:///etc/passwd", None, false, None).to_json();
         assert!(sch_res.contains("\"invalid_scheme\""), "{sch_res}");
-        let meta_res = host_http_fetch_opts("http://169.254.169.254/latest", None, false).to_json();
+        let meta_res = host_http_fetch_opts("http://169.254.169.254/latest", None, false, None).to_json();
         assert!(meta_res.contains("\"blocked_ssrf_host\""), "{meta_res}");
-        let loop_res = host_http_fetch_opts("http://127.0.0.1:9/", None, false).to_json();
+        let loop_res = host_http_fetch_opts("http://127.0.0.1:9/", None, false, None).to_json();
         assert!(loop_res.contains("\"blocked_ssrf_host\""), "{loop_res}");
-        let rfc_res = host_http_fetch_opts("http://172.16.0.1/", None, false).to_json();
+        let rfc_res = host_http_fetch_opts("http://172.16.0.1/", None, false, None).to_json();
         assert!(rfc_res.contains("\"blocked_ssrf_host\""), "{rfc_res}");
 
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind local test server");
@@ -2567,7 +2421,7 @@ mod tests {
                 let _ = stream.flush();
             }
         });
-        let fetched = host_http_fetch_opts(&format!("http://127.0.0.1:{port}/"), None, true);
+        let fetched = host_http_fetch_opts(&format!("http://127.0.0.1:{port}/"), None, true, None);
         server.join().unwrap();
         let j = fetched.to_json();
         assert!(j.contains("\"ok\":true"), "{j}");
@@ -2599,6 +2453,7 @@ mod tests {
 
     #[test]
     fn media_download_allowlist_and_percent_decode() {
+        let mut fab = GridFabric::open_cold(&PathBuf::from("k12_cold.k12f")).expect("open cold");
         for ok_h in [
             "rr3---sn-4g5e.googlevideo.com",
             "scontent-fra3-2.cdninstagram.com",
@@ -2615,7 +2470,7 @@ mod tests {
             "cdn.bsky.app",
             "proxy.piped.private.coffee",
         ] {
-            assert!(is_allowed_media_cdn_host(ok_h), "should allow {ok_h}");
+            assert!(query_grid_fetch_policy(&mut fab, ok_h).media_cdn, "should allow {ok_h}");
         }
         for bad_h in [
             "dev.beto.group",
@@ -2625,15 +2480,18 @@ mod tests {
             "googlevideo.com.evil.com",
             "piped.private.coffee.evil.com",
         ] {
-            assert!(!is_allowed_media_cdn_host(bad_h), "should block {bad_h}");
+            assert!(!query_grid_fetch_policy(&mut fab, bad_h).media_cdn, "should block {bad_h}");
         }
-        assert!(is_valid_range_header("bytes=0-65535"));
-        assert!(is_valid_range_header("bytes=1024-"));
-        assert!(!is_valid_range_header("bytes=0-1\r\nX-Evil: 1"));
-        assert!(!is_valid_range_header("items=0-1"));
+        assert!(query_grid_fetch_policy(&mut fab, "www.youtube.com").ipv4);
+        assert!(query_grid_fetch_policy(&mut fab, "rr3---sn-4g5e.googlevideo.com").ipv4);
+        assert!(query_grid_fetch_policy(&mut fab, "proxy.piped.private.coffee").skip_range);
+        assert!(fab.call_grid("TL12", "valid-range", &[GridVal::Str("bytes=0-65535".into())]).unwrap().as_bool());
+        assert!(fab.call_grid("TL12", "valid-range", &[GridVal::Str("bytes=1024-".into())]).unwrap().as_bool());
+        assert!(!fab.call_grid("TL12", "valid-range", &[GridVal::Str("bytes=0-1\r\nX-Evil: 1".into())]).unwrap().as_bool());
+        assert!(!fab.call_grid("TL12", "valid-range", &[GridVal::Str("items=0-1".into())]).unwrap().as_bool());
         assert_eq!(percent_decode("https%3A%2F%2Fvideo.twimg.com%2Fa+b%26c%3D1"), "https://video.twimg.com/a b&c=1");
-        assert_eq!(sanitize_dl_name("../../my_reel-1!@#"), "my_reel-1");
-        assert_eq!(sanitize_dl_name("!!!"), "k12_video");
+        assert_eq!(fab.call_grid("TL12", "san-name", &[GridVal::Str("../../my_reel-1!@#".into())]).unwrap().as_str_owned(), "my_reel-1");
+        assert_eq!(fab.call_grid("TL12", "san-name", &[GridVal::Str("!!!".into())]).unwrap().as_str_owned(), "k12_video");
     }
 
     #[test]
@@ -2658,7 +2516,7 @@ mod tests {
             got
         });
         let payload = "{\"grid\":\"RK12\"}";
-        let fetched = host_http_fetch_opts(&format!("http://127.0.0.1:{port}/api/mesh/export"), Some(payload), true);
+        let fetched = host_http_fetch_opts(&format!("http://127.0.0.1:{port}/api/mesh/export"), Some(payload), true, None);
         let req = server.join().unwrap();
         assert!(req.starts_with("POST /api/mesh/export"), "{req}");
         assert!(req.contains(payload), "{req}");
@@ -2669,14 +2527,14 @@ mod tests {
 
     #[test]
     fn asset_proxy_guards_ssrf_ads_and_mime_types() {
-        for ok_ct in ["text/css", "text/css; charset=utf-8", "image/png", "image/webp", "font/woff2", "application/font-woff2"] {
-            assert!(is_allowed_passive_asset_ct(ok_ct), "should allow {ok_ct}");
-        }
-        for bad_ct in ["text/html", "text/html; charset=utf-8", "application/javascript", "text/javascript", "image/svg+xml", "application/json", "text/plain"] {
-            assert!(!is_allowed_passive_asset_ct(bad_ct), "should block {bad_ct}");
-        }
         let cold = std::path::PathBuf::from("k12_cold.k12f");
         let mut fab = GridFabric::open_cold(&cold).expect("open cold");
+        for ok_ct in ["text/css", "text/css; charset=utf-8", "image/png", "image/webp", "font/woff2", "application/font-woff2"] {
+            assert!(fab.call_grid("TL12", "is-allowed-asset-ct", &[GridVal::Str(ok_ct.into())]).unwrap().as_bool(), "should allow {ok_ct}");
+        }
+        for bad_ct in ["text/html", "text/html; charset=utf-8", "application/javascript", "text/javascript", "image/svg+xml", "application/json", "text/plain"] {
+            assert!(!fab.call_grid("TL12", "is-allowed-asset-ct", &[GridVal::Str(bad_ct.into())]).unwrap().as_bool(), "should block {bad_ct}");
+        }
         for (req_path, want_status, want_err) in [
             ("/api/proxy/asset?u=https%3A%2F%2Fdev.beto.group%2Fx.css", "403 Forbidden", "blocked_asset_host"),
             ("/api/proxy/asset?u=http%3A%2F%2F169.254.169.254%2Fa.css", "403 Forbidden", "blocked_asset_host"),
