@@ -34,6 +34,18 @@ AOUT="$("$BIN" --call AD12 audit-all --cold "$TMP")"
 echo "$AOUT"
 [[ "$AOUT" == *'"ok":true'* && "$AOUT" == *'"missing_spheres":[]'* && "$AOUT" == *'"over_12kb":[]'* ]]
 
+NOUT="$("$BIN" --call AD12 audit-network --cold "$TMP")"
+echo "$NOUT"
+[[ "$NOUT" == *'"ok":true'* && "$NOUT" == *'"undeclared_calls":[]'* && "$NOUT" == *'"orphan_grids":[]'* ]]
+
+BRFP="$("$BIN" --call BR12_NET rewrite-fast-path https://github.com/rust-lang/rust --cold "$TMP")"
+[[ "$BRFP" == *'api.github.com/repos/rust-lang/rust'* ]]
+BRSSRF="$("$BIN" --call BR12_NET check-url http://169.254.169.254/latest --cold "$TMP")"
+[[ "$BRSSRF" == *'blocked_ssrf_host'* ]]
+BRPRIV="$("$BIN" --call BR12_NET check-url https://dev.beto.group/ --cold "$TMP")"
+[[ "$BRPRIV" == *'blocked_private_domain'* ]]
+echo "PASS AD12 audit-network + BR12_NET fast-path/SSRF/private-domain guards"
+
 echo "=== 3. BM12 Permanent Cross-Grid, SP12, PL12, WA12 & 30-Math Suite ==="
 BOUT="$("$BIN" --call BM12 run-suite --cold "$TMP")"
 echo "$BOUT"

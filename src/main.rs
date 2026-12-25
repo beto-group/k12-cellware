@@ -458,7 +458,7 @@ enum OpId {
     Map, Filter, Fold, Any, All, Contains, IndexOf, LastIndexOf, ExtractNums, EvalArith,
     Lower, Upper, Trim, Split, Join, StartsWith, Replace, Chars, CharCode, FromCharCode, Range,
     NowSecs, Str, Num, JsonParse, JsonStr, Sha256, Intern, Word, WordId, LexiconStats,
-    CallGrid, GridData, GridSetData, GridMapGet, GridMapPut, GridMapPut2, GridSave, GridIds, GridMeta, GridSrc, GridDefine, TryGridDefine, GridDelete,
+    CallGrid, GridData, GridSetData, GridMapGet, GridMapPut, GridMapPut2, GridSave, GridIds, GridMeta, GridSrc, GridDefine, TryGridDefine, GridDelete, HttpFetch,
 }
 
 impl OpId {
@@ -489,6 +489,7 @@ impl OpId {
             "grid-map-get" => Self::GridMapGet, "grid-map-put" => Self::GridMapPut, "grid-map-put2" => Self::GridMapPut2,
             "grid-save" => Self::GridSave, "grid-ids" => Self::GridIds, "grid-meta" => Self::GridMeta,
             "grid-src" => Self::GridSrc, "grid-define" => Self::GridDefine, "try-grid-define" => Self::TryGridDefine, "grid-delete" => Self::GridDelete,
+            "http-fetch" => Self::HttpFetch,
             _ => return None,
         })
     }
@@ -1236,6 +1237,7 @@ impl GridFabric {
                 }
                 Ok(GridVal::Map(m))
             }
+            OpId::HttpFetch => Ok(host_http_fetch(&g(0).as_str_owned())),
         }
     }
 
@@ -1492,6 +1494,125 @@ fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, 
     let _ = writer.write_all(resp_body.as_bytes());
     let _ = writer.flush();
     true
+}
+
+fn host_http_fetch_err(url: &str, driver: &str, err: &str) -> GridVal {
+    let mut m = BTreeMap::new();
+    m.insert("ok".into(), GridVal::Bool(false));
+    m.insert("url".into(), GridVal::Str(url.to_string()));
+    m.insert("driver".into(), GridVal::Str(driver.to_string()));
+    m.insert("error".into(), GridVal::Str(err.to_string()));
+    GridVal::Map(m)
+}
+
+fn extract_fetch_host(url: &str) -> Option<String> {
+    let lower = url.to_ascii_lowercase();
+    let rest = if let Some(r) = lower.strip_prefix("https://") {
+        r
+    } else if let Some(r) = lower.strip_prefix("http://") {
+        r
+    } else {
+        return None;
+    };
+    let end = rest.find(|c| matches!(c, '/' | '?' | '#')).unwrap_or(rest.len());
+    let auth = &rest[..end];
+    let host_port = auth.rsplit('@').next().unwrap_or(auth);
+    let host = if host_port.starts_with('[') {
+        let br = host_port.find(']')?;
+        &host_port[..=br]
+    } else {
+        host_port.split(':').next().unwrap_or(host_port)
+    };
+    if host.is_empty() { None } else { Some(host.to_string()) }
+}
+
+fn is_rfc1918_172(host: &str) -> bool {
+    let mut parts = host.split('.');
+    if parts.next() != Some("172") { return false; }
+    match parts.next().and_then(|s| s.parse::<u8>().ok()) {
+        Some(n) => (16..=31).contains(&n),
+        None => false,
+    }
+}
+
+fn host_http_fetch_opts(raw_url: &str, allow_local: bool) -> GridVal {
+    let url = raw_url.trim();
+    if url.is_empty() || url.len() > 2048 || url.starts_with('-') || url.contains(['\r', '\n', '\0']) {
+        return host_http_fetch_err(url, "guard", "invalid_url");
+    }
+    let Some(host) = extract_fetch_host(url) else {
+        return host_http_fetch_err(url, "guard", "invalid_scheme");
+    };
+    if host.contains("dev.beto.group") {
+        return host_http_fetch_err(url, "guard", "blocked_private_domain");
+    }
+    let is_always_ssrf = host == "metadata.google.internal"
+        || host == "0.0.0.0"
+        || host.starts_with("169.254.")
+        || host.starts_with("10.")
+        || host.starts_with("192.168.")
+        || is_rfc1918_172(&host);
+    let is_loopback = host == "localhost"
+        || host.ends_with(".localhost")
+        || host.starts_with("127.")
+        || host == "::1"
+        || host == "[::1]";
+    if is_always_ssrf || (is_loopback && !allow_local) {
+        return host_http_fetch_err(url, "guard", "blocked_ssrf_host");
+    }
+    let plugin = std::env::var("K12_FETCH_PLUGIN").ok().filter(|s| !s.trim().is_empty());
+    let (driver, out_res) = if let Some(cmd) = plugin {
+        let r = std::process::Command::new(&cmd)
+            .arg(url)
+            .env("K12_FETCH_URL", url)
+            .env("K12_FETCH_MAX_BYTES", "65536")
+            .output();
+        ("plugin", r)
+    } else {
+        let r = std::process::Command::new("curl")
+            .args([
+                "-fsSL",
+                "--max-time", "8",
+                "--max-filesize", "65536",
+                "--proto", "=http,https",
+                "--proto-redir", "=http,https",
+                "-A", "K12-Pure-BR12/0.3.8",
+                "--",
+                url,
+            ])
+            .output();
+        ("curl", r)
+    };
+    match out_res {
+        Err(e) => host_http_fetch_err(url, driver, &format!("spawn_err:{e}")),
+        Ok(out) if !out.status.success() => {
+            let err_txt = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let snippet = if err_txt.is_empty() {
+                format!("exit_{}", out.status.code().unwrap_or(-1))
+            } else {
+                err_txt.chars().take(180).collect()
+            };
+            host_http_fetch_err(url, driver, &snippet)
+        }
+        Ok(out) => {
+            let cap = out.stdout.len().min(65_536);
+            let body = String::from_utf8_lossy(&out.stdout[..cap]).to_string();
+            let mut m = BTreeMap::new();
+            m.insert("ok".into(), GridVal::Bool(true));
+            m.insert("url".into(), GridVal::Str(url.to_string()));
+            m.insert("driver".into(), GridVal::Str(driver.to_string()));
+            m.insert("bytes".into(), GridVal::Int(body.len() as i64));
+            m.insert("body".into(), GridVal::Str(body));
+            GridVal::Map(m)
+        }
+    }
+}
+
+fn host_http_fetch(raw_url: &str) -> GridVal {
+    let allow_local = std::env::var("K12_FETCH_ALLOW_LOCAL")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    host_http_fetch_opts(raw_url, allow_local)
 }
 
 fn handle_http_conn(mut stream: TcpStream, fab: &mut GridFabric, transport: &str) {
@@ -1949,5 +2070,41 @@ mod tests {
         assert!(resp.contains("\"transport\":\"tls_plugin\""));
         assert!(resp.contains("\"proto\":\"https\""));
         assert!(resp.contains("\"alpn\":\"khttp/12\""));
+    }
+
+    #[test]
+    fn http_fetch_guards_and_fetches_local() {
+        let priv_res = host_http_fetch_opts("https://dev.beto.group/secret", false).to_json();
+        assert!(priv_res.contains("\"blocked_private_domain\""), "{priv_res}");
+        let sch_res = host_http_fetch_opts("file:///etc/passwd", false).to_json();
+        assert!(sch_res.contains("\"invalid_scheme\""), "{sch_res}");
+        let meta_res = host_http_fetch_opts("http://169.254.169.254/latest", false).to_json();
+        assert!(meta_res.contains("\"blocked_ssrf_host\""), "{meta_res}");
+        let loop_res = host_http_fetch_opts("http://127.0.0.1:9/", false).to_json();
+        assert!(loop_res.contains("\"blocked_ssrf_host\""), "{loop_res}");
+        let rfc_res = host_http_fetch_opts("http://172.16.0.1/", false).to_json();
+        assert!(rfc_res.contains("\"blocked_ssrf_host\""), "{rfc_res}");
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind local test server");
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let body = "<h1>Local Fetch OK</h1>";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        let fetched = host_http_fetch_opts(&format!("http://127.0.0.1:{port}/"), true);
+        server.join().unwrap();
+        let j = fetched.to_json();
+        assert!(j.contains("\"ok\":true"), "{j}");
+        assert!(j.contains("Local Fetch OK"), "{j}");
     }
 }
