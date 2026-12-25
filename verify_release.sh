@@ -52,7 +52,8 @@ echo "PASS AD12 audit-network + BR12_NET fast-path/SSRF/private-domain guards"
 [[ "$("$BIN" --call AU12 is-ready --cold "$TMP")" == "true" ]]
 [[ "$("$BIN" --call ST12 studio-ok --cold "$TMP")" == "true" ]]
 [[ "$("$BIN" --call DC12 doc-coupled-ok WA12 --cold "$TMP")" == "true" ]]
-echo "PASS WA12 binary WASM + RV12 + HW12 + AU12 + ST12 /studio + DC12 coupled docs"
+[[ "$("$BIN" --call PW12 pwa-ok --cold "$TMP")" == "true" ]]
+echo "PASS WA12 binary WASM + RV12 + HW12 + AU12 + ST12 /studio + DC12 docs + PW12 PWA"
 
 echo "=== 3. BM12 Permanent Cross-Grid, SP12, PL12, WA12 & 30-Math Suite ==="
 BOUT="$("$BIN" --call BM12 run-suite --cold "$TMP")"
