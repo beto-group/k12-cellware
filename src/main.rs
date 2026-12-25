@@ -1643,7 +1643,7 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
         let mut c = std::process::Command::new(&cmd);
         c.arg(url)
             .env("K12_FETCH_URL", url)
-            .env("K12_FETCH_MAX_BYTES", "393216");
+            .env("K12_FETCH_MAX_BYTES", "786432");
         if let Some(b) = post_body {
             c.env("K12_FETCH_METHOD", "POST").env("K12_FETCH_BODY", b);
         }
@@ -1655,10 +1655,10 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
             "-i",
             "-w", "\n__K12_EFF_URL__%{url_effective}",
             "--max-time", "10",
-            "--max-filesize", "524288",
+            "--max-filesize", "2097152",
             "--proto", "=http,https",
             "--proto-redir", "=http,https",
-            "-A", "K12-Pure-BR12/0.4.3",
+            "-A", "K12-Pure-BR12/0.4.4",
         ]);
         if let Some(b) = post_body {
             c.args(["-X", "POST", "-H", "Content-Type: application/json", "-d", b]);
@@ -1690,7 +1690,7 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
             } else {
                 (url.to_string(), false, String::new(), out.stdout)
             };
-            let cap = body_bytes.len().min(393_216);
+            let cap = body_bytes.len().min(786_432);
             let body = String::from_utf8_lossy(&body_bytes[..cap]).to_string();
             let mut m = BTreeMap::new();
             m.insert("ok".into(), GridVal::Bool(true));
