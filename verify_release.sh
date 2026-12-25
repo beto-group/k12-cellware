@@ -52,7 +52,9 @@ BRDNA="$("$BIN" --call BR12_DNA extract-site https://example.org/ '<html><head><
 [[ "$BRDNA" == *'"#114488"'* && "$BRDNA" == *'"Smoke"'* ]]
 BRSKIN="$("$BIN" --call BR12_SKIN render-site "$BRDNA" --cold "$TMP")"
 [[ "$BRSKIN" == *'K12 UI'* && "$BRSKIN" == *'id=bSave'* && "$BRSKIN" == *'id=bRaw'* ]]
-echo "PASS AD12 audit-network + BR12_NET + BR12_AD adblock + BR12_DNA/BR12_SKIN"
+BRUIB="$("$BIN" --call WB12 handle-http '{"method":"GET","path":"/k12-browser.js","body":""}' --cold "$TMP")"
+[[ "$BRUIB" == *'"status":200'* && "$BRUIB" == *'createElement'* && "$BRUIB" != *'innerHTML'* ]]
+echo "PASS AD12 audit-network + BR12_NET + BR12_AD + BR12_DNA/BR12_SKIN + BR12_UI_B"
 
 [[ "$("$BIN" --call WA12 wasm-magic-ok AE12 pct-of --cold "$TMP")" == "true" ]]
 [[ "$("$BIN" --call RV12 eval-expr-a0 '["a","b"]' '(+ (* a b) 7)' '[6,5]' --cold "$TMP")" == "37" ]]

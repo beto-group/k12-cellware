@@ -1476,7 +1476,8 @@ fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, 
     let mut body_buf = vec![0u8; content_len];
     if content_len > 0 { let _ = reader.read_exact(&mut body_buf); }
     if method == "GET" && (path == "/api/media/dl" || path == "/components/k12-pure/api/media/dl") {
-        handle_media_download(raw_path, writer);
+        let range_hdr = headers_map.get("range").map(|v| v.as_str_owned());
+        handle_media_download(raw_path, range_hdr.as_deref(), writer);
         return true;
     }
     if method == "GET" && (path == "/api/proxy/asset" || path == "/components/k12-pure/api/proxy/asset") {
@@ -1668,13 +1669,24 @@ fn sanitize_dl_name(s: &str) -> String {
 
 fn is_allowed_media_cdn_host(host: &str) -> bool {
     let h = host.to_ascii_lowercase();
-    const EXACTS: &[&str] = &["tikwm.com", "v.redd.it", "preview.redd.it", "video.bsky.app", "cdn.bsky.app"];
+    const EXACTS: &[&str] = &[
+        "tikwm.com", "v.redd.it", "preview.redd.it", "video.bsky.app", "cdn.bsky.app",
+        "proxy.piped.private.coffee",
+    ];
     const SUFFIXES: &[&str] = &[
         ".googlevideo.com", ".cdninstagram.com", ".fbcdn.net", ".twimg.com",
         ".tiktokcdn.com", ".tiktokcdn-us.com", ".tiktokcdn-eu.com", ".tiktokv.com",
-        ".tikwm.com", ".vimeocdn.com",
+        ".tikwm.com", ".vimeocdn.com", ".piped.private.coffee",
     ];
     EXACTS.contains(&h.as_str()) || SUFFIXES.iter().any(|s| h.ends_with(s))
+}
+
+fn is_valid_range_header(r: &str) -> bool {
+    let s = r.trim();
+    s.starts_with("bytes=")
+        && s.len() <= 64
+        && s.len() > 6
+        && s[6..].bytes().all(|b| b.is_ascii_digit() || matches!(b, b'-' | b',' | b' '))
 }
 
 fn write_simple_json<W: Write>(writer: &mut W, status: &str, body: &str) {
@@ -1687,15 +1699,17 @@ fn write_simple_json<W: Write>(writer: &mut W, status: &str, body: &str) {
     let _ = writer.flush();
 }
 
-fn handle_media_download<W: Write>(raw_path: &str, writer: &mut W) {
+fn handle_media_download<W: Write>(raw_path: &str, range_hdr: Option<&str>, writer: &mut W) {
     let qs = raw_path.split_once('?').map(|(_, q)| q).unwrap_or("");
     let mut url = String::new();
     let mut name = String::from("k12_video");
+    let mut inline = false;
     for pair in qs.split('&') {
         if let Some((k, v)) = pair.split_once('=') {
             match k {
                 "u" => url = percent_decode(v),
                 "n" => name = sanitize_dl_name(&percent_decode(v)),
+                "inline" => inline = v == "1",
                 _ => {}
             }
         }
@@ -1718,16 +1732,21 @@ fn handle_media_download<W: Write>(raw_path: &str, writer: &mut W) {
         write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_media_host\"}");
         return;
     }
-    let mut child = match std::process::Command::new("curl")
-        .args([
-            "-fsSL",
-            "--max-time", "60",
-            "--max-filesize", "62914560",
-            "--proto", "=https",
-            "--proto-redir", "=https",
-            "-A", "K12-Pure-BR12/0.5.0",
-            "--", u,
-        ])
+    let mut cmd = std::process::Command::new("curl");
+    cmd.args([
+        "-fsSL",
+        "-i",
+        "--max-time", "60",
+        "--max-filesize", "62914560",
+        "--proto", "=https",
+        "--proto-redir", "=https",
+        "-A", "K12-Pure-BR12/0.5.1",
+    ]);
+    if let Some(rg) = range_hdr.filter(|r| is_valid_range_header(r)) {
+        cmd.args(["-H", &format!("Range: {}", rg.trim())]);
+    }
+    let mut child = match cmd
+        .args(["--", u])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
@@ -1744,26 +1763,108 @@ fn handle_media_download<W: Write>(raw_path: &str, writer: &mut W) {
         write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"pipe_failed\"}");
         return;
     };
-    let mut buf = [0u8; 16384];
-    let first = match out.read(&mut buf) {
-        Ok(n) => n,
-        Err(_) => 0,
+    let mut hdr_buf = Vec::with_capacity(4096);
+    let mut tmp = [0u8; 4096];
+    let (status_line, content_type, content_range, content_length, body_start) = loop {
+        let mut off = 0usize;
+        let mut done: Option<(String, String, Option<String>, Option<String>, usize)> = None;
+        while off < hdr_buf.len() && hdr_buf[off..].starts_with(b"HTTP/") {
+            let sep_crlf = find_subseq(&hdr_buf[off..], b"\r\n\r\n").map(|p| (p, 4usize));
+            let sep_lf = find_subseq(&hdr_buf[off..], b"\n\n").map(|p| (p, 2usize));
+            let sep = match (sep_crlf, sep_lf) {
+                (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
+            let Some((pos, slen)) = sep else { break; };
+            let block = String::from_utf8_lossy(&hdr_buf[off..off + pos]).to_string();
+            off += pos + slen;
+            let mut lines = block.lines();
+            let first = lines.next().unwrap_or("HTTP/1.1 200 OK").trim();
+            let code = first.split_whitespace().nth(1).unwrap_or("200");
+            if matches!(code, "100" | "301" | "302" | "303" | "307" | "308") {
+                continue;
+            }
+            let st = if code == "206" { "206 Partial Content" } else { "200 OK" };
+            let mut ct = String::from("video/mp4");
+            let mut cr: Option<String> = None;
+            let mut cl: Option<String> = None;
+            for line in lines {
+                if let Some((k, v)) = line.split_once(':') {
+                    let kl = k.trim().to_ascii_lowercase();
+                    let vt: String = v.trim().chars().filter(|c| !matches!(c, '\r' | '\n')).collect();
+                    match kl.as_str() {
+                        "content-type" if !vt.is_empty() => ct = vt,
+                        "content-range" if !vt.is_empty() => cr = Some(vt),
+                        "content-length" if !vt.is_empty() && vt.chars().all(|c| c.is_ascii_digit()) => cl = Some(vt),
+                        _ => {}
+                    }
+                }
+            }
+            done = Some((st.to_string(), ct, cr, cl, off));
+            break;
+        }
+        if let Some(res) = done {
+            break res;
+        }
+        if hdr_buf.len() >= 32_768 {
+            let _ = child.kill();
+            let _ = child.wait();
+            write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"bad_upstream_headers\"}");
+            return;
+        }
+        match out.read(&mut tmp) {
+            Ok(0) => {
+                let _ = child.wait();
+                write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"empty_stream\"}");
+                return;
+            }
+            Ok(n) => hdr_buf.extend_from_slice(&tmp[..n]),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"read_failed\"}");
+                return;
+            }
+        }
     };
-    if first == 0 {
+    let ct_clean = content_type.split(';').next().unwrap_or("video/mp4").trim().to_ascii_lowercase();
+    if ct_clean.contains("text/html") {
+        let _ = child.kill();
         let _ = child.wait();
-        write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"empty_stream\"}");
+        write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"blocked_html_media\"}");
         return;
     }
-    let head = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Disposition: attachment; filename=\"{name}.mp4\"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    let ct_out = if ct_clean.is_empty() { "video/mp4" } else { ct_clean.as_str() };
+    let mut head = format!(
+        "HTTP/1.1 {status_line}\r\nContent-Type: {ct_out}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n"
     );
-    if writer.write_all(head.as_bytes()).is_err() || writer.write_all(&buf[..first]).is_err() {
+    if let Some(cr) = content_range {
+        head.push_str(&format!("Content-Range: {cr}\r\n"));
+    }
+    if let Some(cl) = content_length {
+        head.push_str(&format!("Content-Length: {cl}\r\n"));
+    }
+    if !inline {
+        head.push_str(&format!("Content-Disposition: attachment; filename=\"{name}.mp4\"\r\n"));
+    }
+    head.push_str("Connection: close\r\n\r\n");
+    if writer.write_all(head.as_bytes()).is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return;
+    }
+    let rem = &hdr_buf[body_start..];
+    const MAX_STREAM: usize = 62_914_560;
+    let first = rem.len().min(MAX_STREAM);
+    if first > 0 && writer.write_all(&rem[..first]).is_err() {
         let _ = child.kill();
         let _ = child.wait();
         return;
     }
     let mut total = first;
-    const MAX_STREAM: usize = 62_914_560;
+    let mut buf = [0u8; 16384];
     while total < MAX_STREAM {
         match out.read(&mut buf) {
             Ok(0) => break,
@@ -2512,6 +2613,7 @@ mod tests {
             "v.redd.it",
             "video.bsky.app",
             "cdn.bsky.app",
+            "proxy.piped.private.coffee",
         ] {
             assert!(is_allowed_media_cdn_host(ok_h), "should allow {ok_h}");
         }
@@ -2521,9 +2623,14 @@ mod tests {
             "169.254.169.254",
             "evil.com",
             "googlevideo.com.evil.com",
+            "piped.private.coffee.evil.com",
         ] {
             assert!(!is_allowed_media_cdn_host(bad_h), "should block {bad_h}");
         }
+        assert!(is_valid_range_header("bytes=0-65535"));
+        assert!(is_valid_range_header("bytes=1024-"));
+        assert!(!is_valid_range_header("bytes=0-1\r\nX-Evil: 1"));
+        assert!(!is_valid_range_header("items=0-1"));
         assert_eq!(percent_decode("https%3A%2F%2Fvideo.twimg.com%2Fa+b%26c%3D1"), "https://video.twimg.com/a b&c=1");
         assert_eq!(sanitize_dl_name("../../my_reel-1!@#"), "my_reel-1");
         assert_eq!(sanitize_dl_name("!!!"), "k12_video");
