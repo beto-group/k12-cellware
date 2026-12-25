@@ -1444,22 +1444,25 @@ fn default_cold_path() -> PathBuf {
     PathBuf::from("k12_cold.k12f")
 }
 
-fn handle_http_conn(mut stream: TcpStream, fab: &mut GridFabric) {
-    let mut reader = BufReader::new(match stream.try_clone() { Ok(c) => c, Err(_) => return });
+fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, fab: &mut GridFabric, transport: &str) -> bool {
     let mut req_line = String::new();
-    if reader.read_line(&mut req_line).is_err() || req_line.is_empty() { return; }
+    if reader.read_line(&mut req_line).is_err() || req_line.trim().is_empty() { return false; }
     let parts: Vec<&str> = req_line.split_whitespace().collect();
     let method = parts.first().copied().unwrap_or("GET");
     let raw_path = parts.get(1).copied().unwrap_or("/");
     let path = raw_path.split('?').next().unwrap_or("/");
     let mut content_len = 0usize;
-    loop {
+    let mut headers_map = BTreeMap::new();
+    for _ in 0..64 {
         let mut h = String::new();
         if reader.read_line(&mut h).is_err() || h.trim().is_empty() { break; }
         if let Some((k, v)) = h.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("content-length") {
-                content_len = v.trim().parse().unwrap_or(0).min(65_536);
+            let kl = k.trim().to_ascii_lowercase();
+            let vt = v.trim().to_string();
+            if kl == "content-length" {
+                content_len = vt.parse().unwrap_or(0).min(65_536);
             }
+            headers_map.insert(kl, GridVal::Str(vt));
         }
     }
     let mut body_buf = vec![0u8; content_len];
@@ -1469,6 +1472,8 @@ fn handle_http_conn(mut stream: TcpStream, fab: &mut GridFabric) {
     req.insert("method".into(), GridVal::Str(method.to_string()));
     req.insert("path".into(), GridVal::Str(path.to_string()));
     req.insert("body".into(), GridVal::Str(body));
+    req.insert("headers".into(), GridVal::Map(headers_map));
+    req.insert("transport".into(), GridVal::Str(transport.to_string()));
     let (status, headers, resp_body) = match fab.call_grid("WB12", "handle-http", &[GridVal::Map(req)]) {
         Ok(GridVal::Map(m)) => {
             let st = m.get("status").map(|v| v.as_i64()).unwrap_or(200);
@@ -1483,9 +1488,37 @@ fn handle_http_conn(mut stream: TcpStream, fab: &mut GridFabric) {
         Err(e) => (500, "Content-Type: text/plain\r\n".into(), e),
     };
     let head = format!("HTTP/1.1 {status} OK\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n", resp_body.len());
-    let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(resp_body.as_bytes());
-    let _ = stream.flush();
+    let _ = writer.write_all(head.as_bytes());
+    let _ = writer.write_all(resp_body.as_bytes());
+    let _ = writer.flush();
+    true
+}
+
+fn handle_http_conn(mut stream: TcpStream, fab: &mut GridFabric, transport: &str) {
+    let mut reader = BufReader::new(match stream.try_clone() { Ok(c) => c, Err(_) => return });
+    let _ = handle_http_io(&mut reader, &mut stream, fab, transport);
+}
+
+fn serve_with_tls_plugin(plugin_cmd: &str, port: u16, cert: &str, key: &str, cold_path: &Path) {
+    let mut fab = match GridFabric::open_cold(cold_path) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+    let listener = match TcpListener::bind(("127.0.0.1", 0)) { Ok(l) => l, Err(e) => { eprintln!("BIND_ERR: {e}"); std::process::exit(1); } };
+    let upstream_port = match listener.local_addr() { Ok(a) => a.port(), Err(e) => { eprintln!("ADDR_ERR: {e}"); std::process::exit(1); } };
+    let mut child = match std::process::Command::new(plugin_cmd)
+        .env("K12_TLS_LISTEN", format!("127.0.0.1:{port}"))
+        .env("K12_TLS_UPSTREAM", format!("127.0.0.1:{upstream_port}"))
+        .env("K12_TLS_CERT", cert)
+        .env("K12_TLS_KEY", key)
+        .env("K12_TLS_ALPN", "khttp/12,http/1.1")
+        .spawn() {
+            Ok(c) => c,
+            Err(e) => { eprintln!("TLS_PLUGIN_ERR: {plugin_cmd}: {e}"); std::process::exit(1); }
+        };
+    for conn in listener.incoming().flatten() {
+        if let Err(e) = fab.refresh_if_stale() { eprintln!("RELOAD_ERR: {e}"); }
+        handle_http_conn(conn, &mut fab, "tls_plugin");
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn extract_nums(s: &str) -> Vec<GridVal> {
@@ -1700,11 +1733,50 @@ fn main() {
             let listener = match TcpListener::bind(("127.0.0.1", port)) { Ok(l) => l, Err(e) => { eprintln!("BIND_ERR: {e}"); std::process::exit(1); } };
             for conn in listener.incoming().flatten() {
                 if let Err(e) = fab.refresh_if_stale() { eprintln!("RELOAD_ERR: {e}"); }
-                handle_http_conn(conn, &mut fab);
+                handle_http_conn(conn, &mut fab, "plain_local");
+            }
+        }
+        "--serve-http-stdio" => {
+            let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            if let Err(e) = fab.refresh_if_stale() { eprintln!("RELOAD_ERR: {e}"); }
+            let stdin = std::io::stdin();
+            let stdout = std::io::stdout();
+            let mut reader = BufReader::new(stdin.lock());
+            let mut writer = stdout.lock();
+            while handle_http_io(&mut reader, &mut writer, &mut fab, "tls_plugin") {}
+        }
+        "--serve-tls-plugin" => {
+            let (Some(plugin), Some(port_s), Some(cert), Some(key)) = (args.get(2), args.get(3), args.get(4), args.get(5)) else {
+                eprintln!("Usage: k12_pure --serve-tls-plugin <plugin_cmd> <port> <cert.pem> <key.pem> [cold]");
+                std::process::exit(2);
+            };
+            let port: u16 = port_s.parse().unwrap_or(8443);
+            let p = args.get(6).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            serve_with_tls_plugin(plugin, port, cert, key, &p);
+        }
+        "--serve-tls" => {
+            let (Some(port_s), Some(cert), Some(key)) = (args.get(2), args.get(3), args.get(4)) else {
+                eprintln!("Usage: k12_pure --serve-tls <port> <cert.pem> <key.pem> [cold] (set K12_TLS_PLUGIN)");
+                std::process::exit(2);
+            };
+            let port: u16 = port_s.parse().unwrap_or(8443);
+            let p = args.get(5).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            let plugin = std::env::var("K12_TLS_PLUGIN").ok().or_else(|| {
+                std::env::var_os("PATH").and_then(|paths| {
+                    std::env::split_paths(&paths).map(|d| d.join("caddy")).find(|c| c.is_file()).map(|c| c.to_string_lossy().to_string())
+                })
+            });
+            match plugin {
+                Some(cmd) => serve_with_tls_plugin(&cmd, port, cert, key, &p),
+                None => {
+                    eprintln!("TLS_PLUGIN_MISSING: set K12_TLS_PLUGIN to a plugin executable accepting K12_TLS_LISTEN, K12_TLS_UPSTREAM, K12_TLS_CERT, K12_TLS_KEY, K12_TLS_ALPN");
+                    std::process::exit(2);
+                }
             }
         }
         _ => {
-            eprintln!("Usage: k12_pure [--seed <dir> <cold> | --verify-all [cold] | --chat <p> | --call <G> <F> [args...] | --define <G> <SP> <SRC> | --mcp [cold] | --serve <port> [cold]]");
+            eprintln!("Usage: k12_pure [--seed <dir> <cold> | --verify-all [cold] | --chat <p> | --call <G> <F> [args...] | --define <G> <SP> <SRC> | --mcp [cold] | --serve <port> [cold] | --serve-http-stdio [cold] | --serve-tls-plugin <cmd> <port> <cert> <key> [cold] | --serve-tls <port> <cert> <key> [cold]]");
             std::process::exit(2);
         }
     }
@@ -1853,5 +1925,29 @@ mod tests {
         let rel = GridFabric::open_cold(&path).unwrap();
         assert!(rel.grids.get("DEL1").is_none(), "deleted grid must not persist in K12F v2");
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn http_io_forwards_headers_and_transport_to_wb12() {
+        let mut fab = GridFabric::default();
+        let src = r#"(grid "WB12" (sphere 11)
+          (fn handle-http (req)
+            (let ((hs (get req "headers")))
+              (map-of "status" 200
+                "headers" (map-of "Content-Type" "application/json")
+                "body" (json-str (map-of
+                  "transport" (get req "transport")
+                  "proto" (get hs "x-forwarded-proto")
+                  "alpn" (get hs "x-tls-alpn")))))))"#;
+        fab.define_grid_atomic("WB12", 11, src).unwrap();
+        let raw = b"GET /probe HTTP/1.1\r\nHost: k12.beto.group\r\nX-Forwarded-Proto: https\r\nX-Tls-Alpn: khttp/12\r\n\r\n";
+        let mut reader = BufReader::new(&raw[..]);
+        let mut out = Vec::new();
+        assert!(handle_http_io(&mut reader, &mut out, &mut fab, "tls_plugin"));
+        let resp = String::from_utf8(out).unwrap();
+        assert!(resp.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(resp.contains("\"transport\":\"tls_plugin\""));
+        assert!(resp.contains("\"proto\":\"https\""));
+        assert!(resp.contains("\"alpn\":\"khttp/12\""));
     }
 }
