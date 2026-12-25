@@ -47,8 +47,12 @@ BRPRIV="$("$BIN" --call BR12_NET check-url https://dev.beto.group/ --cold "$TMP"
 BRAD="$("$BIN" --call BR12_NET check-url https://googleads.g.doubleclick.net/pagead/ads --cold "$TMP")"
 [[ "$BRAD" == *'blocked_ad_domain'* ]]
 BRAD_DOC="$("$BIN" --call BR12_AD prepare-doc https://example.com/ '<head></head><script src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script><p>ok</p>' '' --cold "$TMP")"
-[[ "$BRAD_DOC" == *'"ads_blocked":1'* && "$BRAD_DOC" == *'k12Ads'* ]]
-echo "PASS AD12 audit-network + BR12_NET fast-path/SSRF/private-domain + BR12_AD adblock"
+[[ "$BRAD_DOC" == *'"ads_blocked":1'* && "$BRAD_DOC" == *'k12Ads'* && "$BRAD_DOC" == *'__K12_PROXY__'* ]]
+BRDNA="$("$BIN" --call BR12_DNA extract-site https://example.org/ '<html><head><title>Smoke</title><meta name="theme-color" content="#114488"></head><body><h1>Smoke</h1><p>Pure UI</p></body></html>' --cold "$TMP")"
+[[ "$BRDNA" == *'"#114488"'* && "$BRDNA" == *'"Smoke"'* ]]
+BRSKIN="$("$BIN" --call BR12_SKIN render-site "$BRDNA" --cold "$TMP")"
+[[ "$BRSKIN" == *'K12 UI'* && "$BRSKIN" == *'id=bSave'* && "$BRSKIN" == *'id=bRaw'* ]]
+echo "PASS AD12 audit-network + BR12_NET + BR12_AD adblock + BR12_DNA/BR12_SKIN"
 
 [[ "$("$BIN" --call WA12 wasm-magic-ok AE12 pct-of --cold "$TMP")" == "true" ]]
 [[ "$("$BIN" --call RV12 eval-expr-a0 '["a","b"]' '(+ (* a b) 7)' '[6,5]' --cold "$TMP")" == "37" ]]

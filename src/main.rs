@@ -1479,6 +1479,10 @@ fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, 
         handle_media_download(raw_path, writer);
         return true;
     }
+    if method == "GET" && (path == "/api/proxy/asset" || path == "/components/k12-pure/api/proxy/asset") {
+        handle_asset_proxy(raw_path, writer, fab);
+        return true;
+    }
     let body = String::from_utf8_lossy(&body_buf).to_string();
     let mut req = BTreeMap::new();
     req.insert("method".into(), GridVal::Str(method.to_string()));
@@ -1721,7 +1725,7 @@ fn handle_media_download<W: Write>(raw_path: &str, writer: &mut W) {
             "--max-filesize", "62914560",
             "--proto", "=https",
             "--proto-redir", "=https",
-            "-A", "K12-Pure-BR12/0.4.5",
+            "-A", "K12-Pure-BR12/0.5.0",
             "--", u,
         ])
         .stdout(std::process::Stdio::piped())
@@ -1778,6 +1782,108 @@ fn handle_media_download<W: Write>(raw_path: &str, writer: &mut W) {
     let _ = child.wait();
 }
 
+fn is_allowed_passive_asset_ct(ct: &str) -> bool {
+    let base = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    matches!(
+        base.as_str(),
+        "text/css"
+            | "image/png"
+            | "image/jpeg"
+            | "image/jpg"
+            | "image/webp"
+            | "image/gif"
+            | "image/avif"
+            | "image/x-icon"
+            | "image/vnd.microsoft.icon"
+            | "font/woff2"
+            | "font/woff"
+            | "font/ttf"
+            | "font/otf"
+            | "application/font-woff"
+            | "application/font-woff2"
+    )
+}
+
+fn handle_asset_proxy<W: Write>(raw_path: &str, writer: &mut W, fab: &mut GridFabric) {
+    let qs = raw_path.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let mut url = String::new();
+    for pair in qs.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == "u" {
+                url = percent_decode(v);
+            }
+        }
+    }
+    let u = url.trim();
+    let low = u.to_ascii_lowercase();
+    let valid_shape = !u.is_empty()
+        && u.len() <= 2048
+        && (low.starts_with("http://") || low.starts_with("https://"))
+        && !u.starts_with('-')
+        && !u.contains(['\r', '\n', '\0']);
+    let host_ok = if valid_shape {
+        match extract_fetch_host(u) {
+            Some(h) => is_blocked_fetch_host(&h, false).is_none(),
+            None => false,
+        }
+    } else {
+        false
+    };
+    if !host_ok {
+        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_asset_host\"}");
+        return;
+    }
+    if matches!(fab.call_grid("BR12_AD", "is-ad-url", &[GridVal::Str(u.to_string())]), Ok(GridVal::Bool(true))) {
+        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_ad_asset\"}");
+        return;
+    }
+    let out = match std::process::Command::new("curl")
+        .args([
+            "-fsSL",
+            "-i",
+            "-w", "\n__K12_EFF_URL__%{url_effective}",
+            "--max-time", "8",
+            "--max-filesize", "2097152",
+            "--proto", "=http,https",
+            "--proto-redir", "=http,https",
+            "-A", "K12-Pure-BR12/0.5.0",
+            "--", u,
+        ])
+        .output()
+    {
+        Ok(o) if o.status.success() => o,
+        _ => {
+            write_simple_json(writer, "502 Bad Gateway", "{\"ok\":false,\"error\":\"asset_fetch_failed\"}");
+            return;
+        }
+    };
+    let (eff_url, _emb, content_type, body_bytes) = parse_curl_http_output(&out.stdout, u);
+    let eff_ok = match extract_fetch_host(&eff_url) {
+        Some(eh) => is_blocked_fetch_host(&eh, false).is_none(),
+        None => false,
+    };
+    if !eff_ok {
+        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_asset_host\"}");
+        return;
+    }
+    if matches!(fab.call_grid("BR12_AD", "is-ad-url", &[GridVal::Str(eff_url)]), Ok(GridVal::Bool(true))) {
+        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_ad_asset\"}");
+        return;
+    }
+    if !is_allowed_passive_asset_ct(&content_type) {
+        write_simple_json(writer, "415 Unsupported Media Type", "{\"ok\":false,\"error\":\"blocked_asset_type\"}");
+        return;
+    }
+    let ct_base = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let cap = body_bytes.len().min(2_097_152);
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {ct_base}\r\nContent-Length: {cap}\r\nAccess-Control-Allow-Origin: *\r\nX-Content-Type-Options: nosniff\r\nCache-Control: public, max-age=300\r\nConnection: close\r\n\r\n"
+    );
+    let _ = writer.write_all(head.as_bytes());
+    let _ = writer.write_all(&body_bytes[..cap]);
+    let _ = writer.flush();
+}
+
 fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: bool) -> GridVal {
     let url = raw_url.trim();
     if url.is_empty() || url.len() > 2048 || url.starts_with('-') || url.contains(['\r', '\n', '\0']) {
@@ -1792,9 +1898,11 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
     let plugin = std::env::var("K12_FETCH_PLUGIN").ok().filter(|s| !s.trim().is_empty());
     let (driver, out_res) = if let Some(cmd) = plugin {
         let mut c = std::process::Command::new(&cmd);
+        let wait_ms = std::env::var("K12_FETCH_WAIT_MS").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "3500".into());
         c.arg(url)
             .env("K12_FETCH_URL", url)
-            .env("K12_FETCH_MAX_BYTES", "1200000");
+            .env("K12_FETCH_MAX_BYTES", "1200000")
+            .env("K12_FETCH_WAIT_MS", wait_ms);
         if let Some(b) = post_body {
             c.env("K12_FETCH_METHOD", "POST").env("K12_FETCH_BODY", b);
         }
@@ -1809,7 +1917,7 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
             "--max-filesize", "2097152",
             "--proto", "=http,https",
             "--proto-redir", "=http,https",
-            "-A", "K12-Pure-BR12/0.4.5",
+            "-A", "K12-Pure-BR12/0.5.0",
         ]);
         if let Some(b) = post_body {
             c.args(["-X", "POST", "-H", "Content-Type: application/json", "-d", b]);
@@ -1834,7 +1942,10 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
             host_http_fetch_err(url, driver, &snippet)
         }
         Ok(out) => {
-            let (effective_url, embeddable, content_type, body_bytes) = if driver == "curl" {
+            let (effective_url, embeddable, content_type, body_bytes) = if driver == "curl"
+                || out.stdout.starts_with(b"HTTP/")
+                || find_subseq(&out.stdout, b"\n__K12_EFF_URL__").is_some()
+            {
                 let parsed = parse_curl_http_output(&out.stdout, url);
                 let Some(eh) = extract_fetch_host(&parsed.0) else {
                     return host_http_fetch_err(&parsed.0, "guard", "invalid_scheme");
@@ -1844,7 +1955,7 @@ fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: boo
                 }
                 parsed
             } else {
-                (url.to_string(), false, String::new(), out.stdout)
+                (url.to_string(), false, "text/html".into(), out.stdout)
             };
             let cap = body_bytes.len().min(1_200_000);
             let body = String::from_utf8_lossy(&body_bytes[..cap]).to_string();
@@ -2447,5 +2558,29 @@ mod tests {
         let j = fetched.to_json();
         assert!(j.contains("\"ok\":true"), "{j}");
         assert!(j.contains("POST_OK"), "{j}");
+    }
+
+    #[test]
+    fn asset_proxy_guards_ssrf_ads_and_mime_types() {
+        for ok_ct in ["text/css", "text/css; charset=utf-8", "image/png", "image/webp", "font/woff2", "application/font-woff2"] {
+            assert!(is_allowed_passive_asset_ct(ok_ct), "should allow {ok_ct}");
+        }
+        for bad_ct in ["text/html", "text/html; charset=utf-8", "application/javascript", "text/javascript", "image/svg+xml", "application/json", "text/plain"] {
+            assert!(!is_allowed_passive_asset_ct(bad_ct), "should block {bad_ct}");
+        }
+        let cold = std::path::PathBuf::from("k12_cold.k12f");
+        let mut fab = GridFabric::open_cold(&cold).expect("open cold");
+        for (req_path, want_status, want_err) in [
+            ("/api/proxy/asset?u=https%3A%2F%2Fdev.beto.group%2Fx.css", "403 Forbidden", "blocked_asset_host"),
+            ("/api/proxy/asset?u=http%3A%2F%2F169.254.169.254%2Fa.css", "403 Forbidden", "blocked_asset_host"),
+            ("/api/proxy/asset?u=https%3A%2F%2Fgoogleads.g.doubleclick.net%2Fa.png", "403 Forbidden", "blocked_ad_asset"),
+        ] {
+            let req = format!("GET {req_path} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            let mut reader = BufReader::new(req.as_bytes());
+            let mut out = Vec::new();
+            assert!(handle_http_io(&mut reader, &mut out, &mut fab, "tls_plugin"));
+            let resp = String::from_utf8_lossy(&out);
+            assert!(resp.contains(want_status) && resp.contains(want_err), "path={req_path} resp={resp}");
+        }
     }
 }
