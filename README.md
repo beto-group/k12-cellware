@@ -1,64 +1,58 @@
-# K12 Pure (`k12-pure` v0.3)
+# K12 Pure (`k12-pure` v0.6.0)
 
-A standalone, zero-dependency, self-modifying Pure-Grid engine where every domain capability, router, synthesizer, program index, mesh sync protocol, WAT compiler, safety guard, neural network, and MCP server runs as an executable **`<= 12,288 B` S-expression grid capsule** stored inside a single deduplicated binary cold store (`k12_cold.k12f`, `K12F v2`).
+A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic engine where every organ, router, synthesizer, compiler, generator, cartridge validator, blind evaluator, legal surface, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v2`).
 
-## Footprint (Measured)
-- **Runtime binary:** `target/release/k12_pure` — **`703 KB`** (`src/main.rs`, `1,774` lines `std`-only Rust VM + `K12F v2` codec; `0` external crates)
-- **Live cold store:** `k12_cold.k12f` — **`838 KB`** (`858,228 B`, `43` executable grids across all `12` Spheres, `0` `.k12g` files, `0` `*_grid.rs` files)
-- **Zero external LLM weights, zero Python runtime** (`verify_release.sh` has `0` Python calls)
-- **Scale test (`CL12` compacted postings):** **`1,009` docs = `1.67 MB`** (**`943 B/doc`**, ingested `900` docs in **`1s`** natively, exact BM25 top-1 precision preserved)
+**Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
+*Mobile apps (Android/iOS) are planned after this initial public release.*
 
-## Verified Live State
-- **Capsule integrity (`--verify-all`):** `ok: true`, **`43` grids**, **`249/249` passed**, **`249/249` reloaded**, `0` failed, `max_capsule_bytes: 11,541` (`747 B` headroom under `12,288 B`, `0` grids over `12,000 B`)
-- **Deduplication (`K12F v2`):** source lexicon **`28.7x`+**, word lexicon **`256x`+**; `CL12:postings` compacted **`128,113 B -> 27,899 B` (`4.59x`)** via integer `doc_ids`, `TK12:bigrams` deduped + capped at `8` edges/word
-- **New in `v0.3`:**
-  - `PL12` — **Executable Program Index & Retrieval-and-Execute** (`10` verified programs across spheres indexed in `CL12` BM25; `run-best` executes matches and cleanly abstains on unknown domains)
-  - `MN12` — **Signed Zero-Trust Grid-Sync / Mesh Protocol** (`manifest`, `diff-manifest`, `export-bundle`, `verify-bundle`, `import-bundle` enforcing `SHA-256` + `SG12` lease + `MT12:check-contracts` + incoming tests + `BM12` regression check with atomic rollback)
-  - `WA12` — **Pure-Grid S-Expression → WebAssembly Text (`.wat`) Compiler** (`compile-fn`, `compile-sexp` emitting stack-machine `f64` WAT modules)
-  - [LAUNCH.md](LAUNCH.md) — MCP client config, 2-node mesh sync, `PL12`, `WA12`, and remote deployment checklist
-- **Core Self-Governance & Security:**
-  - `SP12` — English → S-expression Math IR compiler, safe evaluator, and `distill-program`
-  - `SG12` + `MC12` — signed capability-lease gating (`require_lease` toggle, `scope >= 7` for mutating actions; see [RELEASING.md](RELEASING.md))
-  - `MT12` + `MT12_B` — pure-grid self-analyzer (`list-grids`, `get-src`, `analyze-grid`, `analyze-fn`, `headroom-report`, `state-report`), `check-contracts`, mitosis (`split-grid`, `auto-mitosis`), and structural editing (`set-fn`, `rm-fn`, `add-test`)
-  - `EV12` + `EV12_B` — live patching/upgrading with contract checks, runtime `grid-data` preservation, auto-mitosis guard, DeltaNet flood guard, and `dev.beto.group` leak rejection
-  - `SY12` + `SY12_B` — typed synthesis, dynamic op registry + compositional `synth-pipe`, contract-checked `mutate-and-keep` / `evolve-on-bm12`
-  - `BM12` — permanent live cross-grid + `PL12` + `WA12` + `SP12` + 30-math regression suite (**`57/57 = 100%`**)
-  - `NL12_D` — dimensional unit-graph & `N`-quantity rate/fraction solver
-  - `TH12` — hybrid `CL12:BM25 + NN12` sphere fusion
-  - `LN12` — gap clustering, strictly monotonic `NN12` replay, true `bigram_keys` delta gating, gap-to-`SY12` synthesis
+## Live Pure-Grid Portal
+- Landing page & live receipt: https://k12.beto.group/
+- 100% on-device WASM PWA (zero VPS calls after static download): https://k12.beto.group/app/
+- Research paper: https://k12.beto.group/paper.md
+- Blind leaderboard receipt JSON: https://k12.beto.group/api/leaderboard
+- Terms v7 (`BETO.GROUP LLC`): https://k12.beto.group/terms
 
-## Benchmarks (Honest Breakdown)
-- **Zero-Python `verify_release.sh`:** **`RELEASE_GATE=PASS`** (`0` Python calls)
-- **`BM12` live suite:** **`57/57 (100.0%)`**
-- **`openai/gsm8k` dev (`0..50`):** **`10/50 (20.0%)`**, `attempted=10`, `wrong=0`, **`precision=100.0%`**
-- **`openai/gsm8k` val (`50..100`):** **`2/50 (4.0%)`**, `attempted=2`, `wrong=0`, **`precision=100.0%`** (down from `1` wrong)
-- **`openai/gsm8k` (`100..200`, prev-blind):** **`3/100 (3.0%)`**, `attempted=7`, `wrong=4`, **`precision=42.9%`** (down from `11` wrong)
-- **`openai/gsm8k` (`200..300`, prev-blind):** **`2/100 (2.0%)`**, `attempted=6`, `wrong=4`, **`precision=33.3%`** (down from `12` wrong)
-- **Strictly blind `openai/gsm8k` (`300..400`, never seen during rule writing):** **`0/100 (0.0%)`**, `attempted=8`, `wrong=8`, **`precision=0.0%`** — honest baseline confirming symbolic templates do not generalize to novel word-problem phrasings yet.
+## Measured Footprint (`v0.6.0`)
+- **Executable capsules:** **`98` grids** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` grids over `12,000 B`)
+- **Cold store (`k12_cold.k12f`):** **`2.39 MB`** single file (`217x` word-lexicon dedup, `44.7x` source-lexicon dedup)
+- **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser CacheStorage)
+- **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-> **Release Scope Note (`v0.1`):** K12 Pure is ready as a **self-evolving pure-grid runtime, MCP tool server, and typed synthesizer**. It is **not** a general-purpose LLM replacement yet: novel multi-step word problems have high abstention/low recall on unseen GSM8K splits, `NN12`'s `900`-param MLP is tuned for compact 12-sphere routing (not open-domain semantics), and `--serve` is intended for local/trusted use.
+## Verified Release Metrics (`v0.6.0`)
+- **`BD12 verify-release`:** **`RELEASE_GATE=PASS (100% ZERO-PYTHON)`** (`453/453` unit + `453/453` reload tests, `0` failed, `0` broken conduits/orphans)
+- **`BM12` regression suite:** **`87/87 (100%)`**
+- **`LB12` 5-suite blind eval:** **`15/15 (100%)`**, **`leakage_blocked: 0`** (`math_blind`, `rs12_blind`, `nn12_blind`, `lm12_blind`, `sec_blind`)
+- **`PV12` provenance watermark:** **`60/60` bits (`5/5` spots)** blind parity verification + fabric DNA SHA-256
+- **`RS12` + `RS12_CHK` + `RS12_B` pure-grid Rust compiler:** ownership/immutability/borrow checking + `while` loops + linear memory (`mem_load`/`mem_store`) + bitwise ops → verified `wasm32` (`fib(10)=55`, `mem_sum(5)=15`), `aarch64`, `rv32i`, and `k12` capsules
+- **`LM12` on-device generator:** `186` docs, `2,490` vocab, `4,005` transitions (`zero_vps: true`, clean out-of-domain abstention)
+- **`CT12` installable `<= 12 KB` cartridges:** validates size, sphere, tests, protected core list, and forbidden tokens before atomic install
+- **`HHJ12` + `HHJ12_W`:** non-banning adaptive honeypot, decoy `/.env` honeytokens, and sector-targeted verifiable micro-work handshake (`4` campaigns)
 
-## Quickstart
+## Quickstart (Bare `rustc`, Zero Cargo)
 ```bash
-# Verify every grid <= 12,288 B, run all 216 tests + reload check
-./target/release/k12_pure --verify-all ./k12_cold.k12f
+# 1. Build stage-0 kernel (zero Cargo, crates, Python, or .sh)
+mkdir -p target/release
+rustc --edition 2021 --check-cfg 'cfg(k12_lib)' --check-cfg 'cfg(test)' \
+  -C opt-level=3 -C lto=thin -C strip=symbols src/main.rs -o target/release/k12_pure
 
-# Run full release gate (verify-all, headroom, safety, rollback, SY12, BM25, MCP, 30-suite)
-./verify_release.sh
+# 2. Full release gate (98 grids, RS12 loops+memory, LB12, CT12, LM12, BM12, WASM offline)
+./target/release/k12_pure --run BD12 verify-release
 
-# Chat / math / commands
-./target/release/k12_pure --chat "If 2x + y = 10 and x - y = 2, find x and y" --cold ./k12_cold.k12f
+# 3. Local on-device HTTP server (includes local-only Browser, zero VPS)
+./target/release/k12_pure --serve 8092 ./k12_cold.k12f
 
-# Grid-native self-analysis (zero external tools)
-./target/release/k12_pure --call MT12 list-grids --cold ./k12_cold.k12f
-./target/release/k12_pure --call MT12 headroom-report 10500 --cold ./k12_cold.k12f
-
-# Start MCP JSON-RPC server over stdio
+# 4. Stdio MCP server for AI agents (Claude, Cursor, Antigravity)
 ./target/release/k12_pure --mcp ./k12_cold.k12f
 
-# Start local HTTP server
-./target/release/k12_pure --serve 8092 ./k12_cold.k12f
+# 5. Compile Rust -> WASM32 with pure-grid RS12_B (no rustc invoked)
+./target/release/k12_pure --call RS12_B compile-rust \
+  'fn fib(n: i64) -> i64 { let mut a = 0; let mut b = 1; let mut i = 0; while i < n { let t = a + b; a = b; b = t; i = i + 1; } a }' wasm32
 ```
 
-## License
-Apache-2.0 — see [LICENSE](LICENSE).
+## Honest Scope Notes
+- `LM12` is a compact, deterministic, grounded word-transition generator tuned for on-device zero-VPS recall and abstention — it is **not** a frontier general-purpose LLM replacement.
+- `k12_pure --serve` enables direct-IP local browsing only when run on `localhost`/`127.0.0.1`; the public web portal at https://k12.beto.group/app/ runs strictly in browser WASM.
+- Initial public release ships **desktop CLI + WASM PWA + MCP only** (no Android APK or iOS IPA in `v0.6.0`).
+
+## License & Terms
+See [LICENSE](LICENSE) and `BETO.GROUP LLC` ToS v7 at https://k12.beto.group/terms (`PolyForm-Noncommercial-1.0.0` + `ELv2` anti-managed-service + `W3C TDMRep`, `TDM-Reservation: 1`). Individuals have full noncommercial freedom; commercial or government use requires a license from `legal@beto.group`.

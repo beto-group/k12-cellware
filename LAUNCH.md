@@ -1,8 +1,10 @@
-# Launching `k12-pure v0.3`
+# Launching `k12-pure v0.6.0`
 
-Everything needed to run, integrate, sync, and publish `k12-pure` as a standalone **`1.55 MB`** (`546+ KB` compressed) pure-grid runtime.
+Everything needed to run, verify, integrate, sync, and extend `k12-pure` (`98` executable `<= 12,000 B` grids in one `k12_cold.k12f` + `274 KB` `k12_vm.wasm` + `std`-only bare-`rustc` kernel).
 
-## 1. Plug Into Any MCP Client (Claude / Antigravity / Cursor / Custom)
+*Initial public release covers CLI, MCP, and on-device WASM PWA only (mobile apps are planned after `v0.6.0`).*
+
+## 1. Plug Into Any MCP Client (Claude / Antigravity / Cursor)
 ```json
 {
   "mcpServers": {
@@ -13,42 +15,50 @@ Everything needed to run, integrate, sync, and publish `k12-pure` as a standalon
   }
 }
 ```
-Exposed tools: `k12_query`, `k12_evolve`, `k12_control` (incl. `solve_ir`, `set_fn`, `rm_fn`, `add_test`, `synth_auto`, `mutate_keep`, `split_grid`, `auto_mitosis`, `set_lease_mode`), `k12_distill`, `k12_code_search`, `k12_browser`, `k12_3d`, `k12_ranking`, `k12_telemetry`, `k12_provenance`.
+Exposed tools: `k12_query`, `k12_evolve`, `k12_control`, `k12_distill`, `k12_code_search`, `k12_browser`, `k12_3d`, `k12_ranking`, `k12_telemetry`, `k12_provenance`.
 
-## 2. Two-Node Signed Grid Sync (`MN12` Mesh)
+## 2. Install & Validate `<= 12 KB` Cartridges (`CT12`)
 ```bash
-# Node A exports a SHA-256 verified, SG12-leased <=12KB grid bundle:
-BUNDLE="$(./target/release/k12_pure --call MN12 export-bundle TRI12 "shared-secret" 9 300 --cold node_a.k12f)"
+# Emit starter cartridge
+./target/release/k12_pure --call CT12 starter-cartridge --cold ./k12_cold.k12f
 
-# Node B verifies SHA-256 + SG12 lease + MT12 contracts + incoming tests + BM12 regression suite:
+# Validate and install locally (enforces <=12,000 B, tests, protected core list)
+./target/release/k12_pure --call CT12 validate-cartridge '<grid-src>' --cold ./k12_cold.k12f
+./target/release/k12_pure --call CT12 install-cartridge '<grid-src>' true --cold ./k12_cold.k12f
+```
+You can also paste, validate, install, and export cartridges directly inside https://k12.beto.group/app/ (`Cartridges` tab, persisted in browser `CacheStorage`).
+
+## 3. On-Device `LM12` Generation & Training
+```bash
+./target/release/k12_pure --call LM12 status --cold ./k12_cold.k12f
+./target/release/k12_pure --call LM12 generate "pure grid capsules" 16 --cold ./k12_cold.k12f
+./target/release/k12_pure --call LM12 train-text "custom domain fact here" 1 true --cold ./k12_cold.k12f
+```
+
+## 4. Blind Evaluation Receipts (`LB12`)
+```bash
+./target/release/k12_pure --call LB12 run-blind-eval true --cold ./k12_cold.k12f
+./target/release/k12_pure --call LB12 latest-receipt --cold ./k12_cold.k12f
+```
+
+## 5. Pure-Grid Rust → WASM32 (`RS12` + `RS12_CHK` + `RS12_B`)
+```bash
+./target/release/k12_pure --call RS12_B compile-rust \
+  'fn mem_sum(n: i64) -> i64 { let mut i = 0; while i < n { mem_store(i * 8, i + 1); i = i + 1; } let mut s = 0; let mut j = 0; while j < n { s = s + mem_load(j * 8); j = j + 1; } s }' wasm32
+```
+Supports ownership/borrow checks, `while` loops, `mem_load`/`mem_store` linear memory, and bitwise ops (`&`, `|`, `^`, `<<`, `>>`).
+
+## 6. Two-Node Signed Grid Sync (`MN12` Mesh)
+```bash
+BUNDLE="$(./target/release/k12_pure --call MN12 export-bundle TRI12 "shared-secret" 9 300 --cold node_a.k12f)"
 ./target/release/k12_pure --call MN12 import-bundle "$BUNDLE" "shared-secret" 7 true --cold node_b.k12f
 ```
-Any tampered byte, invalid/expired lease, contract break, or `BM12` regression aborts and rolls back atomically.
 
-## 3. Compile Numeric Grid Functions to WebAssembly Text (`.wat`)
-```bash
-./target/release/k12_pure --call WA12 compile-fn AE12 pct-of --cold ./k12_cold.k12f
-```
-
-## 4. Executable Program Library (`PL12`)
-```bash
-# Retrieve top-K verified program via CL12 BM25 and execute safely (abstains on unknown domain):
-./target/release/k12_pure --call PL12 run-best "compute greatest common divisor" '[48,18]' --cold ./k12_cold.k12f
-```
-
-## 5. Turn Real Failures Into Permanent Verified Programs
-```bash
-# Log a real gap persistently:
-./target/release/k12_pure --call CL12 log-gap-saved "<prompt>" "<got>" "<expected>" 6 user_gap --cold ./k12_cold.k12f
-
-# Distill a verified teacher program + auto-register a permanent BM12 case:
-./target/release/k12_pure --call SP12 distill-program GEO12 12 box-vol "w h d" "(* (* w h) d)" geo_vol '[3,4,5]' 60 true --cold ./k12_cold.k12f
-```
-
-## 6. Remote / Untrusted Deployment Checklist
-1. Run `./verify_release.sh` (must print `RELEASE_GATE=PASS (100% ZERO-PYTHON)`).
+## 7. Remote / Public Deployment Checklist
+1. Pass `./target/release/k12_pure --run BD12 verify-release` (`RELEASE_GATE=PASS`).
 2. Enable signed capability leases before exposing `--serve`:
    ```bash
    ./target/release/k12_pure --call MC12 set-lease-mode true "<strong-secret>" --cold ./k12_cold.k12f
    ```
-3. Distribute tarball + `.sha256` checksum (see [RELEASING.md](RELEASING.md)).
+3. Distribute only `--pack-public` sanitized `k12_cold.k12f`, `k12_vm.wasm`, `blind_eval_receipt.json`, and `SHA256SUMS.txt`.
+4. Live legal & policy endpoints: https://k12.beto.group/terms · https://k12.beto.group/api/terms · https://k12.beto.group/ai.txt · https://k12.beto.group/.well-known/tdmrep.json.

@@ -1,36 +1,40 @@
-# Releasing `k12-pure` (`v0.5.4`)
+# Releasing `k12-pure` (`v0.6.0`)
 
-`k12-pure` is a standalone Pure-Grid neuro-symbolic runtime inside one `K12F v2` cold store (`k12_cold.k12f`, `85` executable `<= 12,288 B` grids) plus a tiny zero-dependency Stage-0 `rustc` bootstrap (`src/{main,vm,host}.rs`).
+`k12-pure` is a standalone **Pure-Grid** neuro-symbolic runtime inside one `K12F v2` cold store (`k12_cold.k12f`, **`98` executable `<= 12,000 B` grids**) plus a zero-dependency Stage-0 `rustc` bootstrap (`src/{main,vm,host}.rs`).
 
-**Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, and zero hand-committed `.java`/`.xml`/`.swift`/`.c`/`.h`/`.plist` files.** Every build, mobile app, compiler, hot-deploy, and release-gate workflow lives inside grids (`BD12`, `BD12_MOB`, `BD12_GATE`, `MB12*`, `RS12*`).
+**Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, and zero committed mobile source files.**  
+*Initial public release (`v0.6.0`) ships CLI, MCP, and WASM PWA only — no Android APK or iOS IPA artifacts.*
 
-## Bootstrap Stage-0 Once (Bare `rustc`, Zero Cargo)
+## Bootstrap Stage-0 (Bare `rustc`, Zero Cargo)
 ```bash
 mkdir -p target/release
 rustc --edition 2021 --check-cfg 'cfg(k12_lib)' --check-cfg 'cfg(test)' \
   -C opt-level=3 -C lto=thin -C strip=symbols src/main.rs -o target/release/k12_pure
 ```
 
-## Grid-Driven Workflows (`--run`)
+## Grid-Driven Build & Gate Commands (`--run`)
 ```bash
-./target/release/k12_pure --run BD12 build-native       # bare rustc binary + 15/15 tests
-./target/release/k12_pure --run BD12 build-wasm         # 272 KB offline browser VM (k12_vm.wasm)
-./target/release/k12_pure --run BD12 build-cross        # static Linux x86_64/arm64 musl
-./target/release/k12_pure --run BD12 build-mobile       # 16KB Android APK + iOS IPA from MB12*
-./target/release/k12_pure --run BD12 verify-release     # full Step 0-7 gate (RELEASE_GATE=PASS)
-./target/release/k12_pure --run BD12 hot-deploy vps /opt/k12-pure   # 0s downtime hot-swap
+./target/release/k12_pure --run BD12 build-native                    # bare rustc binary + tests
+./target/release/k12_pure --run BD12 build-wasm                      # 274 KB offline browser VM
+./target/release/k12_pure --run BD12 build-cross                     # static Linux x86_64/arm64 musl
+./target/release/k12_pure --run BD12 verify-release                  # full Step 0-7b gate
+./target/release/k12_pure --run BD12 hot-deploy vps /opt/k12-pure    # 0s downtime hot-swap
 ```
 
-## Pure-Grid Rust Compiler (`RS12` + `RS12_B`, Zero `rustc`)
+## Sanitized Public Export & Checksums
 ```bash
-./target/release/k12_pure --call RS12_B compile-rust \
-  'fn pick(a: i64, b: i64) -> i64 { let c = a * b; if c > 20 { c + 7 } else { c - 1 } }' wasm32
+./target/release/k12_pure --pack-public ./k12_cold.k12f ./dist/k12_cold.k12f
+./target/release/k12_pure --call LB12 latest-receipt --cold ./dist/k12_cold.k12f > ./dist/blind_eval_receipt.json
+cp ./k12_vm.wasm ./dist/k12_vm.wasm
+(cd ./dist && shasum -a 256 k12_cold.k12f k12_vm.wasm blind_eval_receipt.json > SHA256SUMS.txt)
 ```
-Supports `wasm32`, `aarch64`, `rv32i`, and `k12` capsule targets with ownership/immutability/borrow checking.
+`--pack-public` strips any secret/token/password/private_key entries and sets `MC12.require_lease = false` on the exported copy without mutating live server state.
 
 ## Enabling Capability Leases for Remote `--serve`
 ```bash
 ./target/release/k12_pure --call MC12 set-lease-mode true "<your-secret>" --cold ./k12_cold.k12f
 ./target/release/k12_pure --call SG12 issue-lease "<your-secret>" 9 3600 --cold ./k12_cold.k12f
 ```
-Public client exports (`--pack-public` and `GET /k12-cold.k12f`) automatically strip `secret`/`token`/`password`/`private_key` keys and set `MC12.require_lease = false` on the exported copy without mutating the live server.
+
+## Terms & Provenance
+Published by `BETO.GROUP LLC` under ToS v7 (https://k12.beto.group/terms). Every release carries `PV12` fabric DNA SHA-256 and `60/60` blind `NN12` parity watermarks.
