@@ -1,11 +1,11 @@
-# K12 Cellware (`k12-cellware` v2.4.0)
+# K12 Cellware (`k12-cellware` v2.5.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
 A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, quant desk, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v4`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4` `uleb128`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4` 3.54M Lazy Shards + `FG12` Hot-Forge + `TR12_REGIME` Equity Chart) → **`v2.4.0` (`KV12` Bounded `O(1)` Paged KV-Cache + `FP12` Feistel Bijective `10^15` Shuffler + `HQ12` `FWHT-4/8` & `D4/E8` Lattice Quantizer + `XS12` `O(changed)` Involutory XOR Tamper Seal)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
+*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4` `uleb128`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4` 3.54M Lazy Shards + `FG12` Hot-Forge + `TR12_REGIME` Equity Chart) → `v2.4.0` (`KV12` + `FP12` + `HQ12` + `XS12`) → **`v2.5.0` (`RS12_SIMD` `simd_dot16` `+20%` `TF12_V4` + `KV12` Paged RoPE + `TF12_WGPU` BitNet-1.58 Compute Shader + `TR12_ALPHA` `+2.95%` Live Kraken OOS Rotation + `XS12`-Sealed Paper Ledger + Interactive Browser WASM Lab)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
@@ -27,14 +27,21 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v2.4.0`)
-- **Executable capsules:** **`154` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,871 B`, `0` cells over `12,000 B`, `532 × 2 = 1,064` tests PASS, `BD12_PURE 46/46`)
+## Measured Footprint (`v2.5.0`)
+- **Executable capsules:** **`159` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`, `537 × 2 = 1,074` tests PASS, `BD12_PURE 50/50`)
 - **Native `K12F v4` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** holding `TF12-v3` 771K-param 1.58-bit Ternary BitNet weights (`241,408 B` across `20` shards + BPE) + `CH12` SIMD NNUE weights (`99,600 B` across `9` shards)
-- **Cold store (`k12_cold.k12f`, `K12F v4`):** **`2.42 MB` (`2,535,552 B`)** via frequency-sorted `uleb128` token streams (`>304x` word-lexicon dedup, **`51.5x`** source-lexicon dedup)
+- **Cold store (`k12_cold.k12f`, `K12F v4`):** **`2.45 MB` (`2,565,976 B`)** via frequency-sorted `uleb128` token streams (`>304.9x` word-lexicon dedup, **`51.8x`** source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`303 KB`** (`no_std`, zero dependencies, supports `K12F v1–v4`, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,390` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v2.4.0`)
+## Verified Release Metrics (`v2.5.0`)
+- **Integrated Bare-Metal WASM + WebGPU + Quant Alpha Pack (`v2.5.0`):**
+  - **`RS12_SIMD` (`1,455 B` cell) + `RS12_MOD` Mitosis (`11,793 → 10,953 B`):** Added native WASM `v128` `simd_dot16` (16-lane `i32x4.dot_i16x8_s` + `i32x4.add` single reduction) and `simd_add_sat8` (`i16x8.add_sat_s`).
+  - **`TF12_V4` Upgrade (`3,563 B` WASM `v128` SIMD16 + `KV12` Log-RoPE Paged Step):** Accelerated 3.54M BitNet-1.58 inference **`530.4 → 636.3 tok/s` (`+20.0%`, `1.57 ms/tok`)** with **`100%` bit-exact parity** on `pos < 128` plus `step_tok_paged` scaling cleanly to `pos = 10^12` in constant WASM linear memory.
+  - **`TF12_WGPU` (`2,371 B` cell, `GET /api/tf12/v4/wgsl`):** `@compute @workgroup_size(64)` WebGPU WGSL BitNet-1.58 `mv_bitnet158`, `swiglu_act`, and `fwht4_block` compute shaders matching `TF12-v4`'s 4-trit/byte packed layout with automatic fallback to `TF12_V4` WASM SIMD16.
+  - **`TR12_ALPHA` (`6,899 B`, `GET /api/trade/alpha`) + `XS12`-Sealed `TR12_REGIME` Paper Ledger:** Cross-Sectional Top-1 Momentum + Defensive Cash Rotation delivered **`+2.9541%` positive OOS** (`5.64%` max DD, `7` trades, `12/36` cash bars) on live 180-day Kraken 80/20 sealed hold-out (`+4.36%` ahead of `TR12_REGIME` `-1.41%` and `+5.53%` ahead of naive baseline), while honestly rejecting Chop Z-Score Mean-Reversion (`-2.11%` OOS) and reporting `FP12` Feistel permutation `p_value = 0.4262` on 36 holdout bars. Every paper-ledger snapshot is sealed with a 256-bit `XS12` involutory XOR tamper digest.
+  - **Interactive Browser Bare-Metal WASM Lab (`/app/lab/` → `LB12_UI` + `LB12_JS_B` `5,413 B`, zero `innerHTML`):** Execute `KV12` 10K-token Quest scan, `FP12` `10^15` Feistel bijection, `HQ12` `FWHT+E8` vs `Q4` MSE comparison, `XS12` `128/128` tamper catch, `TF12_WGPU` shader inspection, and live Kraken `TR12_ALPHA` rotation directly in the browser.
+  - **`BD12_GATE` Mitosis (`11,871 → 8,022 B` via `BD12_GATE_C` `4,146 B`):** Freed `+3.85 KB` of capsule headroom in the release gate.
 - **Bare-Metal WASM Systems Pack (`v2.4.0` — `KV12`, `FP12`, `HQ12`, `XS12`, compiled live by `RS12_B`/`RS12_MOD`, zero `rustc`):**
   - **`KV12` Bounded `O(1)` Paged KV-Cache (`5,132 B` cell → `961 B` freestanding `wasm32`, `/api/kv12/wasm`, `/api/kv12/status`):** `16 B` per-page min/max centroids + Quest upper-bound pruning + piecewise-monotone log-compressed RoPE (`4,160`-token `O(1)` active window: `64` sinks + `2,048` local + `32×64` retrieved). Verified on `10,000` logical tokens (`625` pages): **`625/625` (`100%`) upper-bound soundness**, both planted needles retrieved in top-2 (`[42, 519]`) in **`11.4 µs`** per 625-page scan.
   - **`FP12` Feistel Bijective `O(1)`-RAM Shuffler (`4,978 B` cell → `733 B` freestanding `wasm32`, `/api/fp12/wasm`, `/api/fp12/sample`):** 4-round balanced Feistel + cycle-walking exact bijection in **`48 B`** state (zero heap allocation) up to `10^15`. Verified **`100,003/100,003` (`0` collisions, `100%` exact inverse)** on non-power-of-two domain and **`9.31 M draws/sec`** (`1,000,000` draws over `N = 10^15` in `107.4 ms`).
