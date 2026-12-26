@@ -1,11 +1,11 @@
-# K12 Cellware (`k12-cellware` v2.3.0)
+# K12 Cellware (`k12-cellware` v2.4.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
 A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, quant desk, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v4`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4` `uleb128`) → **`v2.3.0` (`S3D12_WGPU` 640×400 WebGPU Compute Path Tracer + `TF12-v4` 3.54M BitNet 1.58 Lazy `<= 12 KB` Shard Streaming + `FG12` Hot-Forge + `TR12_REGIME` Persistent Equity Chart + `PAY12` CI Fix)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
+*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4` `uleb128`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4` 3.54M Lazy Shards + `FG12` Hot-Forge + `TR12_REGIME` Equity Chart) → **`v2.4.0` (`KV12` Bounded `O(1)` Paged KV-Cache + `FP12` Feistel Bijective `10^15` Shuffler + `HQ12` `FWHT-4/8` & `D4/E8` Lattice Quantizer + `XS12` `O(changed)` Involutory XOR Tamper Seal)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
@@ -27,14 +27,19 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v2.2.0`)
-- **Executable capsules:** **`148` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,871 B`, `0` cells over `12,000 B`)
+## Measured Footprint (`v2.4.0`)
+- **Executable capsules:** **`154` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,871 B`, `0` cells over `12,000 B`, `532 × 2 = 1,064` tests PASS, `BD12_PURE 46/46`)
 - **Native `K12F v4` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** holding `TF12-v3` 771K-param 1.58-bit Ternary BitNet weights (`241,408 B` across `20` shards + BPE) + `CH12` SIMD NNUE weights (`99,600 B` across `9` shards)
-- **Cold store (`k12_cold.k12f`, `K12F v4`):** **`2.35 MB` (`2,463,042 B`)** — down **`-1.64 MB` (`1.70x` smaller!)** via frequency-sorted `uleb128` token streams (`>300x` word-lexicon dedup, **`50.9x`** source-lexicon dedup)
+- **Cold store (`k12_cold.k12f`, `K12F v4`):** **`2.42 MB` (`2,535,552 B`)** via frequency-sorted `uleb128` token streams (`>304x` word-lexicon dedup, **`51.5x`** source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`303 KB`** (`no_std`, zero dependencies, supports `K12F v1–v4`, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`)
-- **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,391` non-test LOC**, `std`-only bare `rustc`
+- **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,390` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v2.2.0`)
+## Verified Release Metrics (`v2.4.0`)
+- **Bare-Metal WASM Systems Pack (`v2.4.0` — `KV12`, `FP12`, `HQ12`, `XS12`, compiled live by `RS12_B`/`RS12_MOD`, zero `rustc`):**
+  - **`KV12` Bounded `O(1)` Paged KV-Cache (`5,132 B` cell → `961 B` freestanding `wasm32`, `/api/kv12/wasm`, `/api/kv12/status`):** `16 B` per-page min/max centroids + Quest upper-bound pruning + piecewise-monotone log-compressed RoPE (`4,160`-token `O(1)` active window: `64` sinks + `2,048` local + `32×64` retrieved). Verified on `10,000` logical tokens (`625` pages): **`625/625` (`100%`) upper-bound soundness**, both planted needles retrieved in top-2 (`[42, 519]`) in **`11.4 µs`** per 625-page scan.
+  - **`FP12` Feistel Bijective `O(1)`-RAM Shuffler (`4,978 B` cell → `733 B` freestanding `wasm32`, `/api/fp12/wasm`, `/api/fp12/sample`):** 4-round balanced Feistel + cycle-walking exact bijection in **`48 B`** state (zero heap allocation) up to `10^15`. Verified **`100,003/100,003` (`0` collisions, `100%` exact inverse)** on non-power-of-two domain and **`9.31 M draws/sec`** (`1,000,000` draws over `N = 10^15` in `107.4 ms`).
+  - **`HQ12` `FWHT-4/8` + `D4/E8` Lattice Quantizer (`6,720 B` cell → `1,305 B` freestanding `wasm32`, `/api/hq12/wasm`, `/api/hq12/bench`):** Orthonormal Walsh–Hadamard incoherence rotation + exact Conway–Sloane `D4`/`E8` nearest-lattice-point quantizer. Verified **`1,000/1,000`** bit-exact `FWHT-8` round-trip, **`1,000/1,000`** valid `D4`/`E8` lattice points, **`26.37x` lower MSE** (`FWHT-4 + Q4`) and **`15.55x` lower MSE** (`FWHT-8 + E8` at `3.5` bits/weight) vs raw `Q4_0` on heavy-tailed outlier vectors.
+  - **`XS12` `O(changed)` Involutory XOR Tamper Seal (`5,323 B` cell → `781 B` freestanding `wasm32`, `/api/xs12/wasm`, `/api/xs12/status`):** Order-independent 192-bit WASM / 256-bit SHA-256 Lisp involutory XOR state-table integrity digest with exact bit-for-bit rollback. Verified **`128/128` (`100%`) single-bit tamper catch**, exact rollback, and **`97.5 ns`** `O(1)` update vs **`79.2 µs`** `O(10K)` full table verify (**`813x` faster**).
 - **10x VM & Storage Optimization Pack (`v2.2.0`, `Arc` CoW + Zero-Clone `apply_op` + `K12F v4` `uleb128` + Lazy Compile + BitNet LUT):**
   - **`--verify-all` (`517 × 2 = 1,034` tests + repack + reload):** **`26,305 ms → 2,520 ms` (`10.44x` faster!)**
   - **`BD12_PURE` (`40/40` full fabric + WASM audit):** **`7,011 ms → 686 ms` (`10.22x` faster!)**
