@@ -1,19 +1,19 @@
-# K12 Gridware: From a Sub-12 KB Pure-Rust Sovereign Stack to a 100% Pure-Grid Neuro-Symbolic Runtime
+# K12 Cellware: From a Sub-12 KB Pure-Rust Sovereign Stack to a 100% Pure-Grid Neuro-Symbolic Runtime
 
 **Author:** BETO GROUP LLC (d/b/a BETO.GROUP) — https://k12.beto.group/  
 **Date:** December 26, 2026  
 **Version:** 2.0 (Unified Phase I + Phase II Architecture Paper)  
-**Repository:** https://github.com/beto-group/k12-pure (`v0.7.0`)  
+**Repository:** https://github.com/beto-group/k12-cellware (`v0.7.0`)  
 **Terms & License:** https://k12.beto.group/terms (`LICENSE.md`, Terms v8)
 
 ---
 
 ## Abstract
 
-Modern software and AI-enabled systems routinely stitch together multi-gigabyte model weights, heterogeneous runtime interpreters (Python, Node.js), external reverse proxies, container orchestrators (`k3s`), and packfile-heavy version control (`.git`), creating large operational footprints and fragile dependency chains. **K12 Gridware** explores the opposite extreme across two consecutive architectural phases built by BETO GROUP LLC in December 2026:
+Modern software and AI-enabled systems routinely stitch together multi-gigabyte model weights, heterogeneous runtime interpreters (Python, Node.js), external reverse proxies, container orchestrators (`k3s`), and packfile-heavy version control (`.git`), creating large operational footprints and fragile dependency chains. **K12 Cellware** explores the opposite extreme across two consecutive architectural phases built by BETO GROUP LLC in December 2026:
 
 1. **Phase I — Pure-Rust Sovereign Substrate (`rust_kathara`, Dec 5–21, 2026):** Collapses edge TLS termination, post-quantum `KHTTP/12` transport, declarative cluster reconciliation, secrets management, deduplicated storage (`VFS12`), hash-chained version control (`GIT12`), multi-mode social feeds (`FD12`), lossless sub-12 KB SPA sharding (`AT12` + `CM8` + `WG12`), frontier-math primitives (`FM12`), and a `2895` Elo chess engine (`CH12`) into a single zero-dependency Pure-Rust codebase (`220` `.rs` files, `143,779` LOC) serving live HTTPS traffic in `~7.0 MB` RSS RAM.
-2. **Phase II — 100% Pure-Grid Runtime (`k12-pure`, Dec 22–26, 2026):** Goes one layer deeper by collapsing the runtime *itself* into a minimal, `std`-only bare-`rustc` stage-0 microkernel (`src/{main,vm,host}.rs`, `3,118` non-test LOC — zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python) executing **`99` self-contained `<= 12,000 B` S-expression grid capsules** across all **`12/12` Kathara spheres** inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v2`, `2.39 MB`, `220.5x` word-lexicon dedup). Phase II adds a pure-grid Rust compiler (`RS12` / `RS12_CHK` / `RS12_B`) emitting verified `wasm32` with loops and linear memory, an offline `274 KB` `no_std` browser VM (`k12_vm.wasm`), installable `<= 12 KB` cartridges (`CT12`), zero-leakage blind evaluation receipts (`LB12`: `15/15 = 100%`), `60/60`-bit blind neural parity watermarking (`PV12`), and non-banning adaptive defense (`HHJ12` + `HHJ12_W`).
+2. **Phase II — 100% Pure-Grid Runtime (`k12-cellware`, Dec 22–26, 2026):** Goes one layer deeper by collapsing the runtime *itself* into a minimal, `std`-only bare-`rustc` stage-0 microkernel (`src/{main,vm,host}.rs`, `3,118` non-test LOC — zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python) executing **`99` self-contained `<= 12,000 B` S-expression grid capsules** across all **`12/12` Kathara spheres** inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v2`, `2.39 MB`, `220.5x` word-lexicon dedup). Phase II adds a pure-grid Rust compiler (`RS12` / `RS12_CHK` / `RS12_B`) emitting verified `wasm32` with loops and linear memory, an offline `274 KB` `no_std` browser VM (`k12_vm.wasm`), installable `<= 12 KB` cartridges (`CT12`), zero-leakage blind evaluation receipts (`LB12`: `15/15 = 100%`), `60/60`-bit blind neural parity watermarking (`PV12`), and non-banning adaptive defense (`HHJ12` + `HHJ12_W`).
 
 We report verified measurements from both phases alongside honest scope limitations — including the intentional deferral of the public web chat UI until conversational grounding is fully tested, the deferral of mobile APK/IPA artifacts past the initial public release, and explicit distinctions between held-out micro-benchmarks and frontier-scale external suites.
 
@@ -23,15 +23,15 @@ We report verified measurements from both phases alongside honest scope limitati
 
 Deploying autonomous agents alongside web portals, storage, TLS termination, and verification tooling usually requires gluing together unrelated ecosystems: Python/PyTorch servers for inference, Node.js toolchains for frontends, Caddy or Nginx for TLS, PostgreSQL/Redis for state, and Kubernetes (`k3s`) for orchestration. Every added layer introduces RAM overhead, supply-chain surface area, and operational drift.
 
-**K12 Gridware** tests whether an entire sovereign computing stack — and then its own executable runtime — can fit inside a verifiable **`<= 12 KB` capsule discipline**:
+**K12 Cellware** tests whether an entire sovereign computing stack — and then its own executable runtime — can fit inside a verifiable **`<= 12 KB` capsule discipline**:
 
 - **Phase I (`rust_kathara`)** proved that *infrastructure* (edge TLS, orchestration, crypto, storage, VCS, lossless SPA delivery, and symbolic/associative reasoning) collapses into one zero-dependency Pure-Rust binary backed by a `<= 12 KB` core (`KT12`, `8,047 B`) and an append-only compressed cold store (`CL12`/`CZ12`).
-- **Phase II (`k12-pure`)** proved that *the runtime organs themselves* (router, compiler, verifier, MCP server, legal surface, web UI, cartridge validator, blind evaluator, provenance, and defense) can live as **`99` editable, hot-reloadable `<= 12,000 B` S-expression grid capsules** stored inside a single portable file (`k12_cold.k12f`) executed identically on native Linux/macOS, inside a `274 KB` offline browser WASM VM, or over stdio MCP.
+- **Phase II (`k12-cellware`)** proved that *the runtime organs themselves* (router, compiler, verifier, MCP server, legal surface, web UI, cartridge validator, blind evaluator, provenance, and defense) can live as **`99` editable, hot-reloadable `<= 12,000 B` S-expression grid capsules** stored inside a single portable file (`k12_cold.k12f`) executed identically on native Linux/macOS, inside a `274 KB` offline browser WASM VM, or over stdio MCP.
 
 ### Core Contributions
 1. **Dual-Tier `<= 12 KB` State + Content-Addressed Cold Recall (`KT12` + `CL12`/`CZ12`):** Strict byte-capped active cores paired with `sha256d`-verified, `CZ12`-compressed persistent storage and `O(1)` boot index reload.
 2. **Sovereign Single-Binary Edge, Cluster & Storage (`rust_kathara`):** Replaces Caddy, `k3s`, `hellpot`, Synapse, and five Python/Podman daemons in `~7.0 MB` RSS while cutting local workspace storage from `9.9 GB` to `1.8 GB` (`81.8%` reduction) via `VFS12`/`GIT12`.
-3. **Zero-Cargo, Zero-Python Pure-Grid Runtime (`k12-pure` + `K12F v2`):** `99` executable `<= 12,000 B` capsules (`max_capsule_bytes: 11,859 B`, `0` near cap), `220.5x` word-lexicon deduplication, atomic `0s`-downtime hot-reload, and a `274 KB` `no_std` WASM VM.
+3. **Zero-Cargo, Zero-Python Pure-Grid Runtime (`k12-cellware` + `K12F v2`):** `99` executable `<= 12,000 B` capsules (`max_capsule_bytes: 11,859 B`, `0` near cap), `220.5x` word-lexicon deduplication, atomic `0s`-downtime hot-reload, and a `274 KB` `no_std` WASM VM.
 4. **Pure-Grid Compilation, Verification & Provenance (`RS12`, `LB12`, `CT12`, `PV12`, `HHJ12`):** In-grid Rust-to-WASM compilation with borrow checking, loops, and linear memory; isolated blind evaluation receipts (`15/15 = 100%`, `leakage_blocked: 0`); `60/60`-bit blind weight-parity watermarks; and non-banning adaptive honeytoken defense with verifiable sector micro-work handshakes.
 5. **Lossless Sub-12 KB Web Delivery (`AT12` + Continuous `CM8` + `WG12`):** Serves full production web applications (`www.beto.group`) where every HTTP response and compressed data shard stays strictly `<= 12,288 B` without gzip.
 
@@ -78,7 +78,7 @@ To serve full modern SPAs without exceeding `12,288 B` per HTTP response (no gzi
 
 ---
 
-## 4. Phase II — 100% Pure-Grid Runtime (`k12-pure`, Dec 22–26, 2026)
+## 4. Phase II — 100% Pure-Grid Runtime (`k12-cellware`, Dec 22–26, 2026)
 
 Phase II eliminates build systems, scripts, and monolithic host binaries by refactoring the entire runtime into executable **`<= 12,000 B` S-expression capsules** orchestrated by a frozen microkernel.
 
@@ -136,7 +136,7 @@ Without invoking `rustc`, the pure-grid compiler parses Rust-subset functions, p
 | `AT12` + `CM8` (`www.beto.group`) | React Bundle Sharding | **`267,576 B` → `88,275 B`** (`2.64 bpc`) | `9` shards, all `<= 12,288 B` |
 | `WG12` (`www.beto.group`) | Legal/FAQ/Deck Corpus | **`247,918 B` → `100,310 B`** (`3.24 bpc`) | `10` shards, all `<= 12,288 B` |
 
-### 5.3 Phase II Results (`K12 Gridware / k12-pure v0.7.0`)
+### 5.3 Phase II Results (`K12 Cellware / k12-cellware v0.7.0`)
 
 | Subsystem / Metric | Result | Verification |
 |---|---|---|
@@ -165,7 +165,7 @@ Without invoking `rustc`, the pure-grid compiler parses Rust-subset functions, p
 
 ## 7. Conclusion
 
-Across 22 days of engineering (Dec 5–26, 2026), K12 Gridware progressed from a single-binary Pure-Rust sovereign edge and storage substrate (**Phase I**, `143,779` LOC, `~7.0 MB` RSS, `-81.8%` disk consolidation) into a **100% Pure-Grid neuro-symbolic runtime** (**Phase II**, `3,118` non-test LOC host kernel, `99` executable `<= 12,000 B` capsules in one `2.39 MB` `K12F v2` cold store, `274 KB` offline browser WASM VM, pure-grid Rust-to-WASM compilation, blind SHA-256 eval receipts, `60/60` weight-parity watermarking, and adaptive non-banning defense). Every design choice favors transparency, small auditable units, honest scope boundaries, and local-first sovereignty.
+Across 22 days of engineering (Dec 5–26, 2026), K12 Cellware progressed from a single-binary Pure-Rust sovereign edge and storage substrate (**Phase I**, `143,779` LOC, `~7.0 MB` RSS, `-81.8%` disk consolidation) into a **100% Pure-Grid neuro-symbolic runtime** (**Phase II**, `3,118` non-test LOC host kernel, `99` executable `<= 12,000 B` capsules in one `2.39 MB` `K12F v2` cold store, `274 KB` offline browser WASM VM, pure-grid Rust-to-WASM compilation, blind SHA-256 eval receipts, `60/60` weight-parity watermarking, and adaptive non-banning defense). Every design choice favors transparency, small auditable units, honest scope boundaries, and local-first sovereignty.
 
 ---
 
@@ -191,17 +191,17 @@ Across 22 days of engineering (Dec 5–26, 2026), K12 Gridware progressed from a
 - **Dec 15–18 (`Verification & Graph Recall`):** SADL anti-collapse, `ParityGate`, `AgentSpeedupBench` (`282.1x`), `92`-module `MetaGrid`, `WT12` 5-mode graph recall, `LB12` blind receipts, Kociemba `RB12`, `CH12` multi-teacher, `HZ12`, `UG12`.
 - **Dec 19–20 (`Evolution & Packaging`):** `CH12` `2895` Elo floor, `CR12`, `Rattle/AnTT` contracts (`AE12`), `K12T` cartridges, zero-Gradle `PureRustDexBuilder` prototype, autonomous `RD12`/`BG12`.
 - **Dec 21 (`Sovereign Edge & Consolidation`):** `k12_edge_server` TLS/SNI/`KHTTP/12`, `K3sControlPlaneGrid`, Shamir Ed25519, `VFS12` + `GIT12` (`9.9 GB` → `1.8 GB`), `FD12` sharded social platform, persistent `CL12` `.idx`.
-- **Dec 22–23 (`Sub-12 KB Web & Pure-Grid Pivot`):** `AT12` + continuous `CM8` + `WG12` lossless sharding shipped to https://www.beto.group/ (`<= 12,288 B` per HTTP response); Pure-Grid `k12-pure` bootstrap with zero Cargo, zero `lib.rs`, zero `.sh`, zero Python; `K12F v2` cold store and `274 KB` `no_std` `k12_vm.wasm`.
-- **Dec 24–25 (`Compiler, Provenance, Defense & Initial Public Release`):** `RS12` → `RS12_CHK` + `RS12_B` (borrow check, `while` loops, linear memory, bitwise ops → `wasm32`), `LM12` grounded generator, `CT12` cartridges, `LB12` 5-suite blind eval (`15/15`), `PV12` `60/60` blind weight-parity watermark, `HHJ12` + `HHJ12_W` non-banning adaptive defense + sector micro-work handshake, `k12.beto.group` cut over to 100% Pure-Grid `:8092`, public `k12-pure v0.6.0` released on GitHub (no APK/IPA).
-- **Dec 26 (`Legal Unification, Portal Refinement & v0.7.0`):** Unified **Terms v8** across `www.beto.group`, `k12.beto.group`, `os.beto.group`, `agent.beto.group`, and `github.com/beto-group/k12-pure` (`LICENSE.md`); simplified `k12.beto.group` to a minimal mobile-first BETO.GROUP-styled portal with chat UI withheld; added `RS12_MOD` multi-function + byte-memory (`mem_load8`/`mem_store8`) WASM compilation, interactive `/app/` Compile Playground (`PW12_APP`), `100`-case `LB12`/`LB12_B` blind eval (`93/100`, `leakage_blocked: 0`), `100`-prompt `run-chat-eval` (`98/100`, `provenance_leaks: 0`), GitHub Actions CI (`verify.yml`), and trademark-safe `K12 Gridware` metadata (`v0.7.0`).
+- **Dec 22–23 (`Sub-12 KB Web & Pure-Grid Pivot`):** `AT12` + continuous `CM8` + `WG12` lossless sharding shipped to https://www.beto.group/ (`<= 12,288 B` per HTTP response); Pure-Grid `k12-cellware` bootstrap with zero Cargo, zero `lib.rs`, zero `.sh`, zero Python; `K12F v2` cold store and `274 KB` `no_std` `k12_vm.wasm`.
+- **Dec 24–25 (`Compiler, Provenance, Defense & Initial Public Release`):** `RS12` → `RS12_CHK` + `RS12_B` (borrow check, `while` loops, linear memory, bitwise ops → `wasm32`), `LM12` grounded generator, `CT12` cartridges, `LB12` 5-suite blind eval (`15/15`), `PV12` `60/60` blind weight-parity watermark, `HHJ12` + `HHJ12_W` non-banning adaptive defense + sector micro-work handshake, `k12.beto.group` cut over to 100% Pure-Grid `:8092`, public `k12-cellware v0.6.0` released on GitHub (no APK/IPA).
+- **Dec 26 (`Legal Unification, Portal Refinement & v0.7.0`):** Unified **Terms v8** across `www.beto.group`, `k12.beto.group`, `os.beto.group`, `agent.beto.group`, and `github.com/beto-group/k12-cellware` (`LICENSE.md`); simplified `k12.beto.group` to a minimal mobile-first BETO.GROUP-styled portal with chat UI withheld; added `RS12_MOD` multi-function + byte-memory (`mem_load8`/`mem_store8`) WASM compilation, interactive `/app/` Compile Playground (`PW12_APP`), `100`-case `LB12`/`LB12_B` blind eval (`93/100`, `leakage_blocked: 0`), `100`-prompt `run-chat-eval` (`98/100`, `provenance_leaks: 0`), GitHub Actions CI (`verify.yml`), and trademark-safe `K12 Cellware` metadata (`v0.7.0`).
 
 ---
 
 ## Appendix B: Unified Licensing & Terms v8
 
-1. **Two-Track License Model:** `BETO.888` Core Releases remain perpetually licensed under the **MIT License** (https://www.beto.group/tos). **K12 Gridware** (`k12-pure`, `rust_kathara`, `K12F v2` cold stores, `k12_vm.wasm`, and `k12.beto.group` / `os.beto.group` / `agent.beto.group`) is governed by the **BETO GROUP LLC K12 Gridware License (Terms v8)** (https://k12.beto.group/terms and `LICENSE.md`).
-2. **Individuals vs. Commercial & Government Entities:** Individual natural persons acting strictly for noncommercial personal, educational, or research purposes may run, study, modify, and share K12 Gridware free of charge with license and `PV12` provenance notices intact. Companies, LLCs, AI labs, contractors, and all governments, state agencies, sovereign entities, and public-sector or defense entities require a signed commercial/government license from `legal@beto.group`.
-3. **W3C TDMRep & LLM Integration:** Permitted users may connect local or external LLMs *with* K12 Gridware for authorized workflows. Unlicensed scraping, bulk dataset harvesting, or distilling BETO GROUP LLC / K12 properties to train external commercial AI models is expressly opted out (`TDM-Reservation: 1`, `X-Robots-Tag: noai, noimageai`, `/ai.txt`, `/.well-known/tdmrep.json`).
+1. **Two-Track License Model:** `BETO.888` Core Releases remain perpetually licensed under the **MIT License** (https://www.beto.group/tos). **K12 Cellware** (`k12-cellware`, `rust_kathara`, `K12F v2` cold stores, `k12_vm.wasm`, and `k12.beto.group` / `os.beto.group` / `agent.beto.group`) is governed by the **BETO GROUP LLC K12 Cellware License (Terms v8)** (https://k12.beto.group/terms and `LICENSE.md`).
+2. **Individuals vs. Commercial & Government Entities:** Individual natural persons acting strictly for noncommercial personal, educational, or research purposes may run, study, modify, and share K12 Cellware free of charge with license and `PV12` provenance notices intact. Companies, LLCs, AI labs, contractors, and all governments, state agencies, sovereign entities, and public-sector or defense entities require a signed commercial/government license from `legal@beto.group`.
+3. **W3C TDMRep & LLM Integration:** Permitted users may connect local or external LLMs *with* K12 Cellware for authorized workflows. Unlicensed scraping, bulk dataset harvesting, or distilling BETO GROUP LLC / K12 properties to train external commercial AI models is expressly opted out (`TDM-Reservation: 1`, `X-Robots-Tag: noai, noimageai`, `/ai.txt`, `/.well-known/tdmrep.json`).
 4. **Termination, Disclaimers & Jurisdiction:** Noncommercial rights terminate prospectively upon material breach of scope, provenance/notice stripping, deceptive misrepresentation of K12's `<= 12 KB` architecture as a frontier GPAI model, or patent infringement claims (defensive patent termination), with explicit carve-out for lawful fair use, good-faith security research, truthful comparative analysis, and non-waivable statutory rights. Provided **"AS IS"** without warranty; aggregate liability capped at the greater of USD \$111.11 or prior 12 months' fees paid. Governed by New Mexico & US federal law (Santa Fe, NM venue, subject to mandatory local consumer law). Entity: **BETO GROUP LLC, 1209 Mountain Road Pl NE, Albuquerque, NM 87110, United States**. Privacy Policy: https://www.beto.group/privacy.
 
 ## Appendix C: `v0.7.1` Curated On-Device Sandbox & CI Fix

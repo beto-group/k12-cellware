@@ -1,6 +1,6 @@
-# Releasing `K12 Gridware` (`k12-pure v0.7.0`)
+# Releasing `K12 Cellware` (`k12-cellware v0.7.0`)
 
-`K12 Gridware` is a standalone **Pure-Grid** neuro-symbolic runtime inside one `K12F v2` cold store (`k12_cold.k12f`, **`102` executable `<= 12,000 B` grids**) plus a zero-dependency Stage-0 `rustc` bootstrap (`src/{main,vm,host}.rs`).
+`K12 Cellware` is a standalone **Pure-Grid** neuro-symbolic runtime inside one `K12F v2` cold store (`k12_cold.k12f`, **`102` executable `<= 12,000 B` grids**) plus a zero-dependency Stage-0 `rustc` bootstrap (`src/{main,vm,host}.rs`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, and zero committed mobile source files.**  
 *Releases (`v0.7.x`) ship CLI, MCP, Paper v2.0, and WASM sandbox only — no Android APK or iOS IPA artifacts.*
@@ -18,7 +18,7 @@ rustc --edition 2021 --check-cfg 'cfg(k12_lib)' --check-cfg 'cfg(test)' \
 ./target/release/k12_pure --run BD12 build-wasm                      # 274 KB offline browser VM
 ./target/release/k12_pure --run BD12 build-cross                     # static Linux x86_64/arm64 musl
 ./target/release/k12_pure --run BD12 verify-release                  # full Step 0-7b gate
-./target/release/k12_pure --run BD12 hot-deploy vps /opt/k12-pure    # 0s downtime hot-swap
+./target/release/k12_pure --run BD12 hot-deploy vps /opt/k12-cellware    # 0s downtime hot-swap
 ```
 
 ## Sanitized Public Export & Checksums

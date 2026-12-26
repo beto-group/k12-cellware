@@ -1,6 +1,6 @@
-# Launching `K12 Gridware` (`k12-pure v0.7.0`)
+# Launching `K12 Cellware` (`k12-cellware v0.7.0`)
 
-Everything needed to run, verify, integrate, sync, and extend `K12 Gridware` (`102` executable `<= 12,000 B` grids in one `k12_cold.k12f` + `274 KB` `k12_vm.wasm` + `std`-only bare-`rustc` kernel).
+Everything needed to run, verify, integrate, sync, and extend `K12 Cellware` (`102` executable `<= 12,000 B` grids in one `k12_cold.k12f` + `274 KB` `k12_vm.wasm` + `std`-only bare-`rustc` kernel).
 
 *Covers CLI, MCP, Paper v2.0, and the non-chat on-device WASM sandbox (`Compile RS12`, `Cartridges`, `Bench`, `Docs`, `Inspect`). Public chat UI and mobile apps remain deferred.*
 
@@ -8,7 +8,7 @@ Everything needed to run, verify, integrate, sync, and extend `K12 Gridware` (`1
 ```json
 {
   "mcpServers": {
-    "k12-pure": {
+    "k12-cellware": {
       "command": "/ABSOLUTE/PATH/TO/k12_pure",
       "args": ["--mcp", "/ABSOLUTE/PATH/TO/k12_cold.k12f"]
     }

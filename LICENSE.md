@@ -1,4 +1,4 @@
-# BETO GROUP LLC K12 Gridware License (Terms v8)
+# BETO GROUP LLC K12 Cellware License (Terms v8)
 
 **Effective Date:** December 26, 2026  
 **Standards:** PolyForm Noncommercial 1.0.0 principles, Elastic License 2.0 anti-hosted-service & notice-integrity rules, and W3C TDMRep reservation (`TDM-Reservation: 1`).
@@ -14,7 +14,7 @@
 
 ## Definitions
 
-- **"Software"** means the K12 Gridware software, executable `<= 12 KB` capsules, `K12F v2` cold stores, WebAssembly runtime (`k12_vm.wasm`), stage-0 host kernel, documentation, and related tooling distributed in this repository or via https://k12.beto.group/ (excluding separate `BETO.888` Core Releases that explicitly carry an MIT License notice).
+- **"Software"** means the K12 Cellware software, executable `<= 12 KB` capsules, `K12F v2` cold stores, WebAssembly runtime (`k12_vm.wasm`), stage-0 host kernel, documentation, and related tooling distributed in this repository or via https://k12.beto.group/ (excluding separate `BETO.888` Core Releases that explicitly carry an MIT License notice).
 - **"Noncommercial Purpose"** means any use that is not primarily intended for or directed towards commercial advantage, monetary compensation, institutional or government operations, defense contracting, or paid service delivery.
 - **"Hosted Service"** means making all or a substantial portion of the Software available to third parties over a network as a managed, cloud, API, SaaS, or hosted offering whose primary value derives from the Software.
 
@@ -54,7 +54,7 @@ Pursuant to EU DSM Directive Art. 4 and W3C TDMRep (`TDM-Reservation: 1`; `X-Rob
 The license granted in Section 1 terminates **prospectively** upon:
 
 1. Material breach of Sections 1, 2, or 3 (including unlicensed commercial, government, or Hosted Service use, or intentional stripping of license or provenance notices);
-2. Deceptive misrepresentation of K12 Gridware's `<= 12 KB` deterministic architecture as a frontier-compute General-Purpose AI (GPAI) model; or
+2. Deceptive misrepresentation of K12 Cellware's `<= 12 KB` deterministic architecture as a frontier-compute General-Purpose AI (GPAI) model; or
 3. Filing any patent infringement lawsuit or counterclaim alleging that the Software infringes a patent (defensive patent termination).
 
 If you cure a non-willful breach within 30 days of written notice, rights may be reinstated at BETO GROUP LLC's discretion.

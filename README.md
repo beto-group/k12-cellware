@@ -1,6 +1,6 @@
-# K12 Gridware (`k12-pure` v0.7.2)
+# K12 Cellware (`k12-cellware` v0.7.3)
 
-[![Verify Release Gate](https://github.com/beto-group/k12-pure/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-pure/actions/workflows/verify.yml)
+[![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
 A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, playground, cartridge validator, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v2`).
 
@@ -15,15 +15,15 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runti
 - **Main Site Terms (`BETO.888` MIT Core Releases):** https://www.beto.group/tos
 - **Privacy Policy:** https://www.beto.group/privacy
 
-## Measured Footprint (`v0.7.2`)
+## Measured Footprint (`v0.7.3`)
 - **Executable capsules:** **`102` grids** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` grids over `12,000 B`)
 - **Cold store (`k12_cold.k12f`):** **`~2.4 MB`** single file (`>220x` word-lexicon dedup, `~45x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v0.7.2`)
+## Verified Release Metrics (`v0.7.3`)
 - **`BD12 verify-release`:** **`RELEASE_GATE=PASS (100% ZERO-PYTHON)`** (CI verified on Ubuntu & macOS via [verify.yml](.github/workflows/verify.yml); `v0.7.1` fixed Bash 5.2 escaped-quote matching in `BD12_GATE`)
-- **Social Link Previews (`v0.7.2`):** Custom `1200x630` monochrome BETO.GROUP PNG thumbnails (`/og/*.png`, `<80 KB` each) + Open Graph (`og:*`), Twitter Card (`summary_large_image`), canonical URL, and `180x180` Apple Touch Icon tags across all 8 routes (`/`, `/paper`, `/terms`, `/app/`, `/app/chess/`, `/app/qr/`, `/app/media/`, `/app/prism/`).
+- **Social Link Previews (`v0.7.3`):** Custom `1200x630` monochrome BETO.GROUP PNG thumbnails (`/og/*.png`, `<80 KB` each) + Open Graph (`og:*`), Twitter Card (`summary_large_image`), canonical URL, and `180x180` Apple Touch Icon tags across all 8 routes (`/`, `/paper`, `/terms`, `/app/`, `/app/chess/`, `/app/qr/`, `/app/media/`, `/app/prism/`).
 - **`BM12` regression suite:** **`87/87 (100%)`**
 - **`RS12` + `RS12_CHK` + `RS12_MOD` + `RS12_B` pure-grid Rust compiler:** ownership/immutability/borrow checking, `while` loops, linear memory (`mem_load`/`mem_store`), **byte memory (`mem_load8`/`mem_store8`)**, and **multi-function cross-calls** → verified `wasm32` (`fib(10)=55`, `mem_sum(5)=15`, 2-fn byte tokenizer `is_ws` + `count_tokens` = `6` in `188 B` WASM), `aarch64`, `rv32i`, and `k12` capsules — live playground at https://k12.beto.group/app/
 - **`LB12` + `LB12_B` `100`-case held-out blind eval:** **`93/100 (93%)`**, **`leakage_blocked: 0`** (`math: 30/30`, `rs12: 15/15`, `lm12: 15/15`, `chat_blind: 10/10`, `sec: 14/15`, `nn12: 9/15`) — honest gaps reported without overfitting
@@ -65,4 +65,4 @@ rustc --edition 2021 --check-cfg 'cfg(k12_lib)' --check-cfg 'cfg(test)' \
 ## License, Terms & Trademark Notice
 See [LICENSE.md](LICENSE.md) and `BETO GROUP LLC (d/b/a BETO.GROUP)` Terms v8 at https://k12.beto.group/terms (`PolyForm-Noncommercial-1.0.0` principles + `ELv2` anti-hosted-service & notice-integrity rules + `W3C TDMRep`, `TDM-Reservation: 1`). Individuals have full noncommercial freedom; commercial, corporate, hosted-service, or government use requires a license from `legal@beto.group`. `BETO.888` Core Releases remain separately licensed under MIT at https://www.beto.group/tos. Privacy Policy: https://www.beto.group/privacy.
 
-*K12 Gridware is a BETO GROUP LLC project; not affiliated with Gridware Technologies Inc., HPC-Gridware GmbH, or Stride, Inc.*
+*K12 Cellware is an independent BETO GROUP LLC project.*
