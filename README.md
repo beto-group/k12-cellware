@@ -1,4 +1,4 @@
-# K12 Pure (`k12-pure` v0.6.0)
+# K12 Pure (`k12-pure` v0.6.1)
 
 A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic engine where every organ, router, synthesizer, compiler, generator, cartridge validator, blind evaluator, legal surface, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v2`).
 
@@ -10,15 +10,17 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic engin
 - 100% on-device WASM PWA (zero VPS calls after static download): https://k12.beto.group/app/
 - Research paper: https://k12.beto.group/paper.md
 - Blind leaderboard receipt JSON: https://k12.beto.group/api/leaderboard
-- Terms v7 (`BETO.GROUP LLC`): https://k12.beto.group/terms
+- Terms v8 (`BETO GROUP LLC`): https://k12.beto.group/terms
+- Main BETO.GROUP Terms (`BETO.888` MIT Core Releases): https://www.beto.group/tos
+- Privacy Policy (zero user-content telemetry in `/app/`): https://www.beto.group/privacy
 
-## Measured Footprint (`v0.6.0`)
+## Measured Footprint (`v0.6.1`)
 - **Executable capsules:** **`98` grids** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` grids over `12,000 B`)
 - **Cold store (`k12_cold.k12f`):** **`2.39 MB`** single file (`217x` word-lexicon dedup, `44.7x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser CacheStorage)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v0.6.0`)
+## Verified Release Metrics (`v0.6.1`)
 - **`BD12 verify-release`:** **`RELEASE_GATE=PASS (100% ZERO-PYTHON)`** (`453/453` unit + `453/453` reload tests, `0` failed, `0` broken conduits/orphans)
 - **`BM12` regression suite:** **`87/87 (100%)`**
 - **`LB12` 5-suite blind eval:** **`15/15 (100%)`**, **`leakage_blocked: 0`** (`math_blind`, `rs12_blind`, `nn12_blind`, `lm12_blind`, `sec_blind`)
@@ -52,7 +54,7 @@ rustc --edition 2021 --check-cfg 'cfg(k12_lib)' --check-cfg 'cfg(test)' \
 ## Honest Scope Notes
 - `LM12` is a compact, deterministic, grounded word-transition generator tuned for on-device zero-VPS recall and abstention — it is **not** a frontier general-purpose LLM replacement.
 - `k12_pure --serve` enables direct-IP local browsing only when run on `localhost`/`127.0.0.1`; the public web portal at https://k12.beto.group/app/ runs strictly in browser WASM.
-- Initial public release ships **desktop CLI + WASM PWA + MCP only** (no Android APK or iOS IPA in `v0.6.0`).
+- Initial public release ships **desktop CLI + WASM PWA + MCP only** (no Android APK or iOS IPA in `v0.6.x`).
 
 ## License & Terms
-See [LICENSE](LICENSE) and `BETO.GROUP LLC` ToS v7 at https://k12.beto.group/terms (`PolyForm-Noncommercial-1.0.0` + `ELv2` anti-managed-service + `W3C TDMRep`, `TDM-Reservation: 1`). Individuals have full noncommercial freedom; commercial or government use requires a license from `legal@beto.group`.
+See [LICENSE](LICENSE) and `BETO GROUP LLC (d/b/a BETO.GROUP)` Terms v8 at https://k12.beto.group/terms (`PolyForm-Noncommercial-1.0.0` principles + `ELv2` anti-hosted-service & notice-integrity rules + `W3C TDMRep`, `TDM-Reservation: 1`). Individuals have full noncommercial freedom; commercial, corporate, hosted-service, or government use requires a license from `legal@beto.group`. `BETO.888` Core Releases remain separately licensed under MIT at https://www.beto.group/tos. Privacy Policy: https://www.beto.group/privacy.
