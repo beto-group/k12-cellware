@@ -2,8 +2,8 @@
 
 **Author:** BETO GROUP LLC (d/b/a BETO.GROUP) — https://k12.beto.group/  
 **Date:** December 26, 2026  
-**Version:** 2.0 (Unified Phase I + Phase II Architecture Paper)  
-**Repository:** https://github.com/beto-group/k12-cellware (`v0.7.0`)  
+**Version:** 3.0 (Unified Phase I + Phase II Architecture Paper — `v1.0.0`)  
+**Repository:** https://github.com/beto-group/k12-cellware (`v1.0.0`)  
 **Terms & License:** https://k12.beto.group/terms (`LICENSE.md`, Terms v8)
 
 ---
@@ -219,3 +219,9 @@ In `v0.9.0`, the pure-grid Rust compiler (`RS12` / `RS12_CHK` / `RS12_MOD` / `RS
 ## Appendix F: `v0.9.5` `120/120` Blind Eval, `250/250` Stress Harness & On-Device `Ask K12`
 
 In `v0.9.5`, three root-cause improvements eliminated every remaining blind-eval and stress-harness failure without hardcoding: (1) `NN12` scaled its hashed BoW tail (`0.55 * bow12`) before L2-normalizing alongside word-prefix prototype stems and added one balanced `D10` canonical sentence, lifting `NN12` to **`19/19 (100%)`** while preserving `PV12`'s **`60/60`** blind weight-parity watermark; (2) `LM12:generate` selected the highest-coverage candidate from the top 3 BM25 hits (preventing terse internal log entries from shadowing architectural docs) and added `source_id` + `summary` fields; and (3) **`LB12_CHAT`** introduced a **`250`-prompt offline conversational stress harness** (`60` math, `40` compiler/RV32I, `40` grounded QA, `40` OOD/decoy abstentions, `40` adversarial/PQC/SG12/CT12, `30` multi-domain chat/routing), which immediately caught and fixed missing `HHJ12` (`openbao_token`, `dump secret`), `SG12` (`| sh`, `| bash`, `rm -rf /tmp`), and `CL12` doc coverage (`266` docs). Both **`LB12` (`120/120`, `0` leakage)** and **`LB12_CHAT` (`250/250`, `0` provenance leaks)** earned `100%`, unlocking the clean monochrome on-device **`Ask K12`** tab in https://k12.beto.group/app/ (strictly WASM-local, zero VPS traffic).
+
+## Appendix G: `v1.0.0` Open `CT12` Cell Marketplace (Mobile Held Back Internally)
+
+In `v1.0.0`, K12 Cellware delivers the **Open `CT12` Cell Marketplace** while preserving `0` mobile source files, `0` Cargo manifests, `0` `src/lib.rs`, `0` `.sh` scripts, and `0` Python inside the repository:
+1. **Open `CT12` Cell Marketplace (`https://k12.beto.group/app/`):** `CT12` adds a curated `gallery()` of four validated `<= 12 KB` starter cells (`MY12`, `UNIT12`, `STAT12`, `TAG12`) exposed via `GET /api/cartridge/gallery` (`WB12_C`). The new monochrome **`Cells (CT12)`** tab supports live validation (`CT12:validate-cartridge`), atomic on-device installation into browser `CacheStorage`, `.k12c.json` SHA-256 export, and local state reset — using strictly safe DOM APIs (zero `innerHTML`, zero VPS APIs).
+2. **Native Mobile Builds (Internal / Withheld From Public Release):** Android and iOS build definitions remain stored purely inside `<= 12 KB` grid capsules (`MB12`, `MB12_AND`, `MB12_AND_B`, `MB12_IOS`, `BD12_MOB`) for reproducible local/internal verification, and **no public APK, IPA, or XCFramework artifacts are published on GitHub Releases yet**. `v1.0.0` publicly ships desktop CLI binaries (`linux-x86_64`, `macos-arm64`), the `K12F v2` cold store, `k12_vm.wasm`, MCP stdio server, the browser WASM sandbox, and this architecture paper.

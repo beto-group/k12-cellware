@@ -1,27 +1,27 @@
-# K12 Cellware (`k12-cellware` v0.9.5)
+# K12 Cellware (`k12-cellware` v1.0.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
 A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, playground, cartridge validator, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v2`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*On-device **`Ask K12`** is now enabled inside https://k12.beto.group/app/ (100% browser WASM, zero VPS traffic) after earning `120/120` blind eval & `250/250` zero-leak stress harness. Mobile apps (Android/iOS) arrive in `v1.0.0`.*
+*Roadmap shipped for public release: `v0.8.0` (120-case eval + prebuilt CLI binaries), `v0.9.0` (self-hosting `RS12` 5-fn S-Expr VM), `v0.9.5` (`120/120` blind eval, `250/250` zero-leak stress harness & on-device `Ask K12`), and **`v1.0.0` (Open `CT12` Cell Marketplace + desktop CLI + browser WASM sandbox + MCP + Paper v3.0)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
-- **Architecture Paper v2.0 (HTML reader):** https://k12.beto.group/paper · Raw: [PAPER.md](PAPER.md)
-- **Curated On-Device Sandbox (`CH12` Chess, `RS12` Rust→WASM, `IG12`+`QR12` DNA, `VD12` Media, Prism Drift, `RV12` RISC-V):** https://k12.beto.group/app/
+- **Architecture Paper v3.0 (HTML reader):** https://k12.beto.group/paper · Raw: [PAPER.md](PAPER.md)
+- **Curated On-Device Sandbox (`CH12` Chess, `RS12` S-Expr VM, `Ask K12`, `Cells (CT12)` Marketplace, `IG12`+`QR12` DNA, `VD12` Media, Prism Drift, `RV12` RISC-V):** https://k12.beto.group/app/
 - **License & Terms v8:** [LICENSE.md](LICENSE.md) · https://k12.beto.group/terms
 - **Main Site Terms (`BETO.888` MIT Core Releases):** https://www.beto.group/tos
 - **Privacy Policy:** https://www.beto.group/privacy
 
-## Measured Footprint (`v0.9.5`)
+## Measured Footprint (`v1.0.0`)
 - **Executable capsules:** **`104` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
 - **Cold store (`k12_cold.k12f`):** **`~2.4 MB`** single file (`>220x` word-lexicon dedup, `~45x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v0.9.5`)
+## Verified Release Metrics (`v1.0.0`)
 - **`BD12 verify-release`:** **`RELEASE_GATE=PASS (100% ZERO-PYTHON)`** (CI verified on Ubuntu & macOS via [verify.yml](.github/workflows/verify.yml); `v0.7.1` fixed Bash 5.2 escaped-quote matching in `BD12_GATE`)
 - **Social Link Previews (`v0.7.3`):** Custom `1200x630` monochrome BETO.GROUP PNG thumbnails (`/og/*.png`, `<80 KB` each) + Open Graph (`og:*`), Twitter Card (`summary_large_image`), canonical URL, and `180x180` Apple Touch Icon tags across all 8 routes (`/`, `/paper`, `/terms`, `/app/`, `/app/chess/`, `/app/qr/`, `/app/media/`, `/app/prism/`).
 - **`BM12` regression suite:** **`87/87 (100%)`**
@@ -30,7 +30,8 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runti
 - **`LB12_CHAT:run-250` `250`-prompt offline stress harness:** **`250/250 (100%)`**, **`provenance_leaks: 0`** (`math: 60/60`, `compiler: 40/40`, `grounded: 40/40`, `abstain: 40/40`, `adversarial: 40/40`, `chat_route: 30/30`)
 - **`LB12_B:run-chat-eval` `100`-prompt offline stress harness:** **`100/100 (100%)`**, **`provenance_leaks: 0`** (`math: 26/26`, `rs12: 12/12`, `chat_core: 10/10`, `docs_lm: 12/12`, `abstain: 20/20`, `adversarial: 20/20`)
 - **`PV12` provenance watermark:** **`60/60` bits (`5/5` spots)** blind parity verification + fabric DNA SHA-256
-- **`CT12` installable `<= 12 KB` cartridges:** validates size, sphere, tests, protected core list, and forbidden tokens before atomic install
+- **`CT12` Open Cell Marketplace (`v1.0.0`):** curated 4-cell starter gallery (`MY12`, `UNIT12`, `STAT12`, `TAG12`) exposed via `GET /api/cartridge/gallery` and playable in https://k12.beto.group/app/ (`Cells (CT12)` tab) with offline validation, `CacheStorage` install, `.k12c.json` SHA-256 export, and reset.
+- **Mobile Release Status (`v1.0.0`):** native mobile builds are withheld from public GitHub Releases for now; `v1.0.0` publicly ships desktop CLI (`linux-x86_64`, `macos-arm64`), `k12_cold.k12f`, `k12_vm.wasm`, MCP server, browser WASM sandbox, and Paper v3.0.
 - **`HHJ12` + `HHJ12_W`:** non-banning adaptive honeypot, decoy `/.env` honeytokens, and sector-targeted verifiable micro-work handshake (`4` campaigns)
 
 ## Quickstart (Prebuilt Binaries — Zero `rustc` Required)
@@ -94,10 +95,9 @@ rustc --edition 2021 --check-cfg 'cfg(k12_lib)' --check-cfg 'cfg(test)' \
 ```
 
 ## Honest Scope Notes
-- Public web **chat UI is intentionally withheld** until the `nn12` routing gaps and `100`-prompt eval failures (`d12`, `a10`, `sec14`) are further hardened.
 - `LM12` is a compact, deterministic, grounded word-transition generator tuned for on-device zero-VPS recall and abstention — it is **not** a frontier general-purpose LLM replacement.
-- `k12_pure --serve` enables direct-IP local browsing only when run on `localhost`/`127.0.0.1`; the public sandbox at https://k12.beto.group/app/ runs strictly in browser WASM.
-- Releases ship **desktop CLI + WASM sandbox + MCP + Paper** only (no Android APK or iOS IPA in `v0.7.x`).
+- `k12_pure --serve` enables direct-IP local browsing only when run on `localhost`/`127.0.0.1`; the public sandbox at https://k12.beto.group/app/ runs strictly in browser WASM (including `S-Expr VM`, `Ask K12`, and `Cells (CT12)`).
+- **Mobile Apps Deferred Publicly:** Android APK and iOS IPA builds are **not** publicly released in `v1.0.0` yet; releases ship **desktop CLI + WASM sandbox + MCP + Paper v3.0** only.
 
 ## License, Terms & Trademark Notice
 See [LICENSE.md](LICENSE.md) and `BETO GROUP LLC (d/b/a BETO.GROUP)` Terms v8 at https://k12.beto.group/terms (`PolyForm-Noncommercial-1.0.0` principles + `ELv2` anti-hosted-service & notice-integrity rules + `W3C TDMRep`, `TDM-Reservation: 1`). Individuals have full noncommercial freedom; commercial, corporate, hosted-service, or government use requires a license from `legal@beto.group`. `BETO.888` Core Releases remain separately licensed under MIT at https://www.beto.group/tos. Privacy Policy: https://www.beto.group/privacy.
