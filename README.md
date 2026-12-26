@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v1.6.0)
+# K12 Cellware (`k12-cellware` v1.7.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -11,7 +11,7 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runti
 - **Portal:** https://k12.beto.group/
 - **Architecture Paper v3.0 (HTML reader):** https://k12.beto.group/paper · Raw: [PAPER.md](PAPER.md)
 - **Spare-Device Fleet Node (`ND12` — Zero Disk Wipe, Zero Sudo):** https://k12.beto.group/app/node/ · Agent Playbook: [PLAYBOOK.md](PLAYBOOK.md) · https://k12.beto.group/PLAYBOOK.md
-- **Curated On-Device Sandbox (`CH12` ~2050 Elo Chess, `ND12` Fleet Node, `RS12` S-Expr VM, `Ask K12`, `Cells (CT12)` Marketplace, `IG12`+`QR12` DNA, `VD12` Media, Prism Drift, `RV12` RISC-V):** https://k12.beto.group/app/
+- **Curated On-Device Sandbox (`CH12` ~2400 Elo Bitboard Chess, `ND12` Fleet Node, `RT12`+`ANTT12`+`XM12` Rattle Formal Verification, `RS12` S-Expr VM, `Ask K12`, `Cells (CT12)` Marketplace, `IG12`+`QR12` DNA, `VD12` Media, Prism Drift, `RV12` RISC-V):** https://k12.beto.group/app/
 - **License & Terms v8:** [LICENSE.md](LICENSE.md) · https://k12.beto.group/terms
 - **Main Site Terms (`BETO.888` MIT Core Releases):** https://www.beto.group/tos
 - **Privacy Policy:** https://www.beto.group/privacy
@@ -25,13 +25,15 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.5 MB`) + one cold store (`~2.8 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v1.6.0`)
-- **Executable capsules:** **`117` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,988 B`, `0` cells over `12,000 B`)
-- **Cold store (`k12_cold.k12f`):** **`~2.7 MB`** single file (`>295x` word-lexicon dedup, `~47x` source-lexicon dedup)
+## Measured Footprint (`v1.7.0`)
+- **Executable capsules:** **`121` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,988 B`, `0` cells over `12,000 B`)
+- **Cold store (`k12_cold.k12f`):** **`~3.0 MB`** single file (`>300x` word-lexicon dedup, `~47.8x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v1.6.0`)
+## Verified Release Metrics (`v1.7.0`)
+- **~2400 Elo 3-Cell Pure-Grid Bitboard Chess (`v1.7.0`, `CH12_BB` `6,506 B` + `CH12_EVAL` `5,465 B` + `CH12_ENG` `10,502 B` → `13,113 B` `wasm32`, 41 fns, zero `rustc`):** expanded `RS12_MOD` linear memory to **`4 MB` (`64` pages)** and added 6 native WASM hardware intrinsics (`ctz`, `popcnt`, `shr_u`, `load8s`, `load16s`, `store16`), unlocking **64-bit hardware bitboards**, **incremental Zobrist hashing**, **131K-entry depth-preferred TT with mate-distance normalization**, **Aspiration Windows**, **Adaptive NMP (`R=3+d/4`)**, **Logarithmic LMR**, **LMP**, **Futility/Razoring**, **Check & Pawn-to-7th Extensions**, **SEE bad-capture filtering**, **full Knight/Bishop/Rook/Queen sliding mobility + Knight outposts**, and **node-budgeted iterative deepening (`best_move_n`)** (`Master 200k` / `GM 400k` / `Super-GM 800k`). At `400k` nodes (`~310 ms/move`): **`1W-2D-1L (50.0%)`** vs **Stockfish 19 (`2300 Elo`)**, **`0W-2D-2L (25.0%)`** vs **Stockfish 19 (`2500 Elo`)**, **`1W-3D-0L (62.5%)`** vs **Stockfish 19 (`2700 Elo`)** (`5.5/12 = 45.8%` across `2300–2700` Stockfish 19), **`0W-2D-2L (25.0%)`** vs **Fairy-Stockfish 14 (`2300 Elo`)**, and `0W-0D-4L` vs native-C **GNU Chess 6.3 (`100 ms`, ~2650 Elo)** — honest **`~2350–2450 Elo`** (+~350 Elo over `v1.6.0`, +~800 Elo over `v1.5.1`).
+- **Pure-Grid Rattle + AnTT + Machine-Byte Verification (`v1.7.0`, `ANTT12` `7,679 B` + `XM12` `2,885 B` + `RT12` `5,738 B` + `WB12_C`):** integrates `anthropics/rattle`-style `#[total]`, `requires`, `ensures`, `invariant`, and `proof` contracts directly into K12 cells (`POST /api/rattle/verify`, `POST /api/rattle/audit-diff`). Includes an **AnTT cubical/algebraic & `omega` linear-integer proof checker** (`refl`/`sym`/`rw`/`simp`/`omega`/`grind`/`unfolding`, hard rejection of `sorry`/`axiom`/`unproved`/`admit`), a **mechanical anti-weakening contract diff gate**, `RS12_CHK` ownership verification, `RS12_B` WASM compilation, and **`XM12` machine-byte verification** decoding emitted `wasm32` sections + `RV32I` opcodes with SHA-256 receipts. Verified end-to-end in `BD12_PURE` (`18/18`, `zero_bash: true`).
 - **~2050 Elo 2-Cell Pure-Grid Chess (`v1.6.0`, `CH12_EVAL` `5,285 B` + `CH12_ENG` `11,257 B` → `9,821 B` `wasm32`, 32 fns, zero `rustc`):** expanded `RS12_MOD` linear memory to `2 MB` (`32` pages) and added a **65,536-entry Transposition Table**, **Tapered PeSTO MG/EG PSTs + Pawn Structure + Bishop Pair + Open Rooks + King Shield + Mop-Up**, **Iterative Deepening (Depth 1–8)**, **Null-Move Pruning**, **PVS**, **LMR**, **Killers**, **History Heuristic**, and **Check Extensions**. Head-to-head gauntlet at Depth 6 (`~60–94 ms/move`, identical `- -` FEN rules): **`5W-1D-0L (91.7%)`** vs `CH12 v1.5.1`, **`2W-2D-0L (75%)`** vs **Stockfish 19 (`1900 Elo`)**, **`3W-0D-1L (75%)`** vs **Fairy-Stockfish 14 (`1900 Elo`)**, **`3W-0D-1L (75%)`** vs **GNU Chess 6.3.0 (`depth 3`)**, **`1W-1D-2L (37.5%)`** vs **Stockfish 19 (`2100 Elo`)**, and **`1W-1D-2L (37.5%)`** vs **Leela Chess Zero 0.32.1 (Apple M1 Pro Metal `1`-node net)** — **~`2020–2060 Elo`** in `9.8 KB` WASM!
 - **K12 Spare-Device Fleet Node (`v1.6.0`, `ND12` + `ND12_UI` + `PLAYBOOK.md` + `linux-arm64` CI):** serves `/app/node/`, `/PLAYBOOK.md`, `/api/node/status`, and lease-gated `POST /api/node/exec` directly from `k12_cold.k12f`, plus official `linux-arm64` (Raspberry Pi 4/5 / ARM64) prebuilt release binaries alongside `linux-x86_64` and `macos-arm64`.
 - **Smarter Non-Repetitive Chess AI + High-Contrast Pieces (`v1.5.1`, `CH12_ENG` + `CH12_UI` + `CH12_JS`):** upgraded `CH12_ENG` (`10,089 B` → `5,451 B` `wasm32`, 24 Rust fns compiled purely by `RS12_MOD`) with **4-ply capture quiescence search** (`qsearch`), **MVV-LVA move ordering**, **piece-square + king-safety evaluation**, **64-ply board-hash anti-repetition + anti-shuffle**, and **seeded opening variety** (30-ply Depth-3 arena verified `0` repetitions at `5 ms/move` across varied `e4`/`d4`/`Nf3`/`Nc3` openings). Upgraded `/app/chess/` with crisp high-contrast `#e4e4e7`/`#64748b` squares, solid ivory White vs obsidian Black Staunton SVGs with inner detail strokes, and live `WHITE`/`BLACK` player turn indicators.
