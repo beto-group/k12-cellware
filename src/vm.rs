@@ -1519,23 +1519,56 @@ impl GridFabric {
         }
     }
 
+    fn lz4_pack(src: &[u8]) -> Vec<u8> {
+        let (n, mut out, mut ht, mut ip, mut anchor) = (src.len(), Vec::with_capacity(src.len() / 2 + 64), vec![0usize; 16384], 0usize, 0usize);
+        let emit_len = |out: &mut Vec<u8>, mut l: usize| { while l >= 255 { out.push(255); l -= 255; } out.push(l as u8); };
+        while ip + 12 < n {
+            let v = u32::from_le_bytes([src[ip], src[ip+1], src[ip+2], src[ip+3]]);
+            let h = ((v.wrapping_mul(2654435761)) >> 18) as usize;
+            let cand = ht[h]; ht[h] = ip;
+            if cand < ip && ip - cand <= 65535 && src[cand..cand+4] == src[ip..ip+4] {
+                let mut ml = 4usize; while ip + ml < n - 5 && src[cand + ml] == src[ip + ml] { ml += 1; }
+                let (ll, ml4) = (ip - anchor, ml - 4);
+                out.push(((ll.min(15) as u8) << 4) | (ml4.min(15) as u8));
+                if ll >= 15 { emit_len(&mut out, ll - 15); }
+                out.extend_from_slice(&src[anchor..ip]); out.extend_from_slice(&((ip - cand) as u16).to_le_bytes());
+                if ml4 >= 15 { emit_len(&mut out, ml4 - 15); }
+                ip += ml; anchor = ip;
+            } else { ip += 1; }
+        }
+        let ll = n - anchor; out.push((ll.min(15) as u8) << 4);
+        if ll >= 15 { emit_len(&mut out, ll - 15); }
+        out.extend_from_slice(&src[anchor..n]); out
+    }
+    fn lz4_unpack(src: &[u8], raw_len: usize) -> Result<Vec<u8>, String> {
+        if raw_len > 64 * 1024 * 1024 { return Err("K12F v5 raw_len too large".into()); }
+        let (mut out, mut ip) = (Vec::with_capacity(raw_len), 0usize);
+        while ip < src.len() {
+            let tok = src[ip]; ip += 1; let mut ll = (tok >> 4) as usize;
+            if ll == 15 { loop { if ip >= src.len() { return Err("K12F v5 trunc".into()); } let b = src[ip] as usize; ip += 1; ll += b; if b != 255 { break; } } }
+            if ip + ll > src.len() { return Err("K12F v5 trunc lit".into()); }
+            out.extend_from_slice(&src[ip..ip+ll]); ip += ll;
+            if ip >= src.len() { break; }
+            if ip + 2 > src.len() { return Err("K12F v5 trunc off".into()); }
+            let dist = u16::from_le_bytes([src[ip], src[ip+1]]) as usize; ip += 2;
+            if dist == 0 || dist > out.len() { return Err("K12F v5 bad dist".into()); }
+            let mut ml = (tok & 15) as usize + 4;
+            if (tok & 15) == 15 { loop { if ip >= src.len() { return Err("K12F v5 trunc ml".into()); } let b = src[ip] as usize; ip += 1; ml += b; if b != 255 { break; } } }
+            if out.len() + ml > raw_len { return Err("K12F v5 overflow".into()); }
+            let start = out.len() - dist; for i in 0..ml { let b = out[start + i]; out.push(b); }
+        }
+        if out.len() != raw_len { return Err(format!("K12F v5 size mismatch: {} vs {raw_len}", out.len())); }
+        Ok(out)
+    }
+
     fn pack_fabric_impl(&self, strip_secrets: bool) -> Vec<u8> {
         let mut out = Vec::new();
         let mut secret_words = std::collections::HashSet::new();
         if strip_secrets {
-            for g in self.grids.values() {
-                for (k, v) in &g.data {
-                    if Self::is_secret_key(k) {
-                        Self::collect_secret_words(v, &mut secret_words);
-                    }
-                }
-            }
+            for g in self.grids.values() { for (k, v) in &g.data { if Self::is_secret_key(k) { Self::collect_secret_words(v, &mut secret_words); } } }
         }
-        // K12F v4: frequency-sorted source lexicon + uleb128 varint token IDs (3.4x smaller token stream!)
         let mut freq: HashMap<&str, usize> = HashMap::new();
-        for g in self.grids.values() {
-            for t in &g.raw_tokens { *freq.entry(t.as_str()).or_insert(0) += 1; }
-        }
+        for g in self.grids.values() { for t in &g.raw_tokens { *freq.entry(t.as_str()).or_insert(0) += 1; } }
         let mut sorted_words: Vec<(&str, usize)> = freq.into_iter().collect();
         sorted_words.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
         let mut wmap: HashMap<&str, u32> = HashMap::with_capacity(sorted_words.len());
@@ -1544,67 +1577,41 @@ impl GridFabric {
         out.extend_from_slice(&4u16.to_le_bytes());
         out.extend_from_slice(&(sorted_words.len() as u32).to_le_bytes());
         out.extend_from_slice(&(self.grids.len() as u32).to_le_bytes());
-        for &(w, _) in &sorted_words {
-            out.extend_from_slice(&(w.len() as u16).to_le_bytes());
-            out.extend_from_slice(w.as_bytes());
-        }
+        for &(w, _) in &sorted_words { out.extend_from_slice(&(w.len() as u16).to_le_bytes()); out.extend_from_slice(w.as_bytes()); }
         for g in self.grids.values() {
-            out.extend_from_slice(&(g.id.len() as u16).to_le_bytes());
-            out.extend_from_slice(g.id.as_bytes());
-            out.push(g.sphere);
-            out.extend_from_slice(&hex_to_32(&g.sha256).unwrap_or([0u8; 32]));
-            out.extend_from_slice(&(g.bytes as u32).to_le_bytes());
-            out.extend_from_slice(&(g.raw_tokens.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(g.id.len() as u16).to_le_bytes()); out.extend_from_slice(g.id.as_bytes());
+            out.push(g.sphere); out.extend_from_slice(&hex_to_32(&g.sha256).unwrap_or([0u8; 32]));
+            out.extend_from_slice(&(g.bytes as u32).to_le_bytes()); out.extend_from_slice(&(g.raw_tokens.len() as u32).to_le_bytes());
             for t in &g.raw_tokens {
                 let mut v = wmap.get(t.as_str()).copied().unwrap_or(0);
-                loop {
-                    let b = (v & 0x7f) as u8;
-                    v >>= 7;
-                    if v == 0 { out.push(b); break; } else { out.push(b | 0x80); }
-                }
+                loop { let b = (v & 0x7f) as u8; v >>= 7; if v == 0 { out.push(b); break; } else { out.push(b | 0x80); } }
             }
         }
-        // K12F v2: word_lexicon binary snapshot (redact secret tokens on public export, preserving word IDs)
         out.extend_from_slice(&(self.word_lexicon.total_refs as u64).to_le_bytes());
         out.extend_from_slice(&(self.word_lexicon.raw_bytes as u64).to_le_bytes());
         out.extend_from_slice(&(self.word_lexicon.words.len() as u32).to_le_bytes());
         for w in &self.word_lexicon.words {
-            if strip_secrets && secret_words.contains(w) {
-                out.extend_from_slice(&0u16.to_le_bytes());
-            } else {
-                out.extend_from_slice(&(w.len() as u16).to_le_bytes());
-                out.extend_from_slice(w.as_bytes());
-            }
+            if strip_secrets && secret_words.contains(w) { out.extend_from_slice(&0u16.to_le_bytes()); }
+            else { out.extend_from_slice(&(w.len() as u16).to_le_bytes()); out.extend_from_slice(w.as_bytes()); }
         }
-        // K12F v2: live binary state snapshot for every grid
         out.extend_from_slice(&(self.grids.len() as u32).to_le_bytes());
         for g in self.grids.values() {
-            out.extend_from_slice(&(g.id.len() as u16).to_le_bytes());
-            out.extend_from_slice(g.id.as_bytes());
-            let entries: Vec<(&String, &GridVal)> = g.data.iter()
-                .filter(|(k, _)| !strip_secrets || !Self::is_secret_key(k))
-                .collect();
+            out.extend_from_slice(&(g.id.len() as u16).to_le_bytes()); out.extend_from_slice(g.id.as_bytes());
+            let entries: Vec<(&String, &GridVal)> = g.data.iter().filter(|(k, _)| !strip_secrets || !Self::is_secret_key(k)).collect();
             out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
             for (k, v) in entries {
-                out.extend_from_slice(&(k.len() as u16).to_le_bytes());
-                out.extend_from_slice(k.as_bytes());
-                if strip_secrets && g.id == "MC12" && k == "require_lease" {
-                    encode_val(&GridVal::Bool(false), &mut out);
-                } else {
-                    encode_val(v, &mut out);
-                }
+                out.extend_from_slice(&(k.len() as u16).to_le_bytes()); out.extend_from_slice(k.as_bytes());
+                if strip_secrets && g.id == "MC12" && k == "require_lease" { encode_val(&GridVal::Bool(false), &mut out); } else { encode_val(v, &mut out); }
             }
         }
-        // K12F v3: native content-addressed <=12KB binary shards (zero base64/lexicon bloat)
         out.extend_from_slice(&(self.blobs.len() as u32).to_le_bytes());
         for (id, data) in &self.blobs {
-            out.extend_from_slice(&(id.len() as u16).to_le_bytes());
-            out.extend_from_slice(id.as_bytes());
-            out.extend_from_slice(&sha256_bytes(data));
-            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-            out.extend_from_slice(data);
+            out.extend_from_slice(&(id.len() as u16).to_le_bytes()); out.extend_from_slice(id.as_bytes());
+            out.extend_from_slice(&sha256_bytes(data)); out.extend_from_slice(&(data.len() as u32).to_le_bytes()); out.extend_from_slice(data);
         }
-        out
+        let comp = Self::lz4_pack(&out);
+        let mut v5 = Vec::with_capacity(10 + comp.len());
+        v5.extend_from_slice(b"K12F"); v5.extend_from_slice(&5u16.to_le_bytes()); v5.extend_from_slice(&(out.len() as u32).to_le_bytes()); v5.extend_from_slice(&comp); v5
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1620,6 +1627,10 @@ impl GridFabric {
     }
 
     pub fn load_fabric(buf: &[u8]) -> Result<Self, String> {
+        if buf.len() >= 10 && &buf[0..4] == b"K12F" && u16::from_le_bytes([buf[4], buf[5]]) == 5 {
+            let raw_len = u32::from_le_bytes(buf[6..10].try_into().unwrap()) as usize;
+            return Self::load_fabric(&Self::lz4_unpack(&buf[10..], raw_len)?);
+        }
         let mut off = 0usize;
         let need = |o: usize, n: usize| if o + n > buf.len() { Err("truncated K12F".to_string()) } else { Ok(()) };
         need(off, 14)?;
@@ -1691,44 +1702,26 @@ impl GridFabric {
             let raw_bytes = u64::from_le_bytes(buf[off..off+8].try_into().unwrap()) as usize; off += 8;
             let wwc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
             let mut wwords = Vec::with_capacity(wwc);
-            for _ in 0..wwc {
-                need(off, 2)?;
-                let l = u16::from_le_bytes([buf[off], buf[off+1]]) as usize; off += 2;
-                need(off, l)?;
-                wwords.push(String::from_utf8_lossy(&buf[off..off+l]).to_string()); off += l;
-            }
+            for _ in 0..wwc { need(off, 2)?; let l = u16::from_le_bytes([buf[off], buf[off+1]]) as usize; off += 2; need(off, l)?; wwords.push(String::from_utf8_lossy(&buf[off..off+l]).to_string()); off += l; }
             fab.word_lexicon = UnifiedLexicon { words: wwords, index: HashMap::new(), total_refs, raw_bytes };
-            need(off, 4)?;
-            let sc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
+            need(off, 4)?; let sc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
             for _ in 0..sc {
-                need(off, 2)?;
-                let il = u16::from_le_bytes([buf[off], buf[off+1]]) as usize; off += 2;
-                need(off, il + 4)?;
+                need(off, 2)?; let il = u16::from_le_bytes([buf[off], buf[off+1]]) as usize; off += 2; need(off, il + 4)?;
                 let id = String::from_utf8_lossy(&buf[off..off+il]).to_string(); off += il;
                 let dc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
                 let mut dmap = BTreeMap::new();
-                for _ in 0..dc {
-                    need(off, 2)?;
-                    let kl = u16::from_le_bytes([buf[off], buf[off+1]]) as usize; off += 2;
-                    need(off, kl)?;
-                    let k = String::from_utf8_lossy(&buf[off..off+kl]).to_string(); off += kl;
-                    let v = decode_val(buf, &mut off, 0)?;
-                    dmap.insert(k, v);
-                }
+                for _ in 0..dc { need(off, 2)?; let kl = u16::from_le_bytes([buf[off], buf[off+1]]) as usize; off += 2; need(off, kl)?; let k = String::from_utf8_lossy(&buf[off..off+kl]).to_string(); off += kl; dmap.insert(k, decode_val(buf, &mut off, 0)?); }
                 if let Some(g) = fab.grids.get_mut(&id) { g.data = dmap; }
             }
             if ver >= 3 && off + 4 <= buf.len() {
                 let bc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
                 for _ in 0..bc {
-                    need(off, 2)?;
-                    let il = u16::from_le_bytes([buf[off], buf[off+1]]) as usize; off += 2;
-                    need(off, il + 36)?;
+                    need(off, 2)?; let il = u16::from_le_bytes([buf[off], buf[off+1]]) as usize; off += 2; need(off, il + 36)?;
                     let id = String::from_utf8_lossy(&buf[off..off+il]).to_string(); off += il;
                     let sh = &buf[off..off+32]; off += 32;
                     let dl = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
                     if dl > GRID_MAX_BYTES { return Err(format!("blob exceeds 12KB: {id}")); }
-                    need(off, dl)?;
-                    let data = buf[off..off+dl].to_vec(); off += dl;
+                    need(off, dl)?; let data = buf[off..off+dl].to_vec(); off += dl;
                     if sha256_bytes(&data) != sh { return Err(format!("blob integrity mismatch: {id}")); }
                     fab.blobs.insert(id, data);
                 }

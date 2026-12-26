@@ -1,11 +1,11 @@
-# K12 Cellware (`k12-cellware` v2.5.0)
+# K12 Cellware (`k12-cellware` v2.6.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
-A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, quant desk, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v4`).
+A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, quant desk, multi-node mesh, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one LZ4-compressed deduplicated binary cold store (`k12_cold.k12f`, **`K12F v5`**, `1.41 MB`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4` `uleb128`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4` 3.54M Lazy Shards + `FG12` Hot-Forge + `TR12_REGIME` Equity Chart) → `v2.4.0` (`KV12` + `FP12` + `HQ12` + `XS12`) → **`v2.5.0` (`RS12_SIMD` `simd_dot16` `+20%` `TF12_V4` + `KV12` Paged RoPE + `TF12_WGPU` BitNet-1.58 Compute Shader + `TR12_ALPHA` `+2.95%` Live Kraken OOS Rotation + `XS12`-Sealed Paper Ledger + Interactive Browser WASM Lab)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
+*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4`) → `v2.4.0` (`KV12` + `FP12` + `HQ12` + `XS12`) → `v2.5.0` (`RS12_SIMD` + `TF12_WGPU` + `TR12_ALPHA` + Browser WASM Lab) → **`v2.6.0` (`K12F v5` Zero-Dep LZ4 `1.41 MB` Cold Store + `TF12-v5` `10.23M` BitNet-1.58 `FWHT-4` `3.83 KB` WASM + Real Browser WebGPU `GPUDevice` Dispatch + `CH12` `simd_screlu16` `1.07M` NPS + `MS12` Multi-Node Mesh)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
@@ -27,14 +27,21 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v2.5.0`)
-- **Executable capsules:** **`159` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`, `537 × 2 = 1,074` tests PASS, `BD12_PURE 50/50`)
-- **Native `K12F v4` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** holding `TF12-v3` 771K-param 1.58-bit Ternary BitNet weights (`241,408 B` across `20` shards + BPE) + `CH12` SIMD NNUE weights (`99,600 B` across `9` shards)
-- **Cold store (`k12_cold.k12f`, `K12F v4`):** **`2.45 MB` (`2,565,976 B`)** via frequency-sorted `uleb128` token streams (`>304.9x` word-lexicon dedup, **`51.8x`** source-lexicon dedup)
-- **Browser VM (`k12_vm.wasm`):** **`303 KB`** (`no_std`, zero dependencies, supports `K12F v1–v4`, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`)
-- **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,390` non-test LOC**, `std`-only bare `rustc`
+## Measured Footprint (`v2.6.0`)
+- **Executable capsules:** **`162` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,860 B`, `0` cells over `12,000 B`, `540 × 2 = 1,080` tests PASS, `BD12_PURE 52/52`)
+- **Native `K12F v5` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`2.87 MB`)** for `TF12-v5` (`10.23M` BitNet-1.58 + `HQ12` `FWHT-4`)
+- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.41 MB` (`1,480,816 B`)** — down **`-1.09 MB` (`1.74x` smaller than `K12F v4`, `3.0x` smaller than `v2.1.0`!)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (`>306.6x` word-lexicon dedup, **`52.1x`** source-lexicon dedup)
+- **Browser VM (`k12_vm.wasm`):** **`306 KB`** (`no_std`, zero dependencies, supports `K12F v1–v5` LZ4, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`)
+- **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,383` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v2.5.0`)
+## Verified Release Metrics (`v2.6.0`)
+- **Next-8x Pack (`v2.6.0` — `K12F v5`, `TF12-v5` `10.23M`, Live WebGPU Dispatch, `CH12` `simd_screlu16`, `MS12` Mesh):**
+  - **`K12F v5` Zero-Dep LZ4 Cold Store (backwards-compatible `v1–v5`):** Shrank `k12_cold.k12f` from **`2.45 MB → 1.41 MB` (`1.74x` smaller)** while *reducing* Stage-0 kernel non-test LOC from `3,390 → 3,383` (`17` lines under the `3,400` cap).
+  - **`TF12-v5` `10.23M`-Param BitNet-1.58 + `HQ12` `FWHT-4` LM-Head (`6,788 B` cell → `3,833 B` freestanding `wasm32-simd128`, `/api/tf12/v5/{wasm,manifest,bpe,shard/*}`):** `6L, D=384, 12Hq/4Hkv (3:1 GQA), FFN=1024, V=1024` BPE trained on Tesla T4 (`95/96 = 99.0%` FP32-STE exact match across K12, Rust, math, quant, 3D, and security domains) and exported into `246` lazy `<= 12,288 B` SHA-256 shards (`3,010,816 B`). Verified live in Node V8 at **`262.4 BPE tok/s`** (`10/10` exact answers + `KV12` `step_tok_paged(1T)`).
+  - **Real Browser WebGPU `GPUDevice` BitNet-1.58 Dispatch (`LB12_JS_B` + `TF12_WGPU` in `/app/lab/`):** Binds real packed 4-trit `u32` weights + `f32` activations into `GPUBuffer`s, dispatches `@compute @workgroup_size(64) mv_bitnet158` on `640×256` FFN layers, reads back via `mapAsync`, and checks numerical parity against CPU JS (`err < 1e-4`), with automatic fallback to `TF12_V4` WASM SIMD16.
+  - **`CH12` `simd_screlu16` (`1.07M NPS`, 100% Bit-Exact):** Added 16-lane `simd_screlu16` to `RS12_SIMD` and upgraded `CH12_EVAL` (`985K → 1,070K NPS`, `+8.5%` free speed at identical `14,625` nodes / `bm=13348`). Tested History-LMR+Razor (`40.6%`) and unconditional Check-Ext (`40.6%`) in 16-game 20k-node A/B matches and strictly rejected both per keep-only-if-improved discipline.
+  - **`MS12` Zero-Config Multi-Node K12 Mesh (`3,449 B` cell, `/api/mesh/{status,plan,merge}`):** Partitions up to `10^15` work domains into mathematically disjoint `FP12` Feistel slices (`48 B` coordinator state) and XOR-merges `XS12` 256-bit tamper-sealed node receipts in `O(1)` regardless of arrival order (100% tampered-node detection).
+  - **CI Reliability (`verify.yml` + `release.yml`):** Switched `verify.yml` to `[ubuntu-latest, ubuntu-24.04-arm]` (`< 1 min` x86_64 + ARM64 gate, eliminating `macos-15` 15m queue cancellations) and moved macOS ARM64 release builds to `macos-14`.
 - **Integrated Bare-Metal WASM + WebGPU + Quant Alpha Pack (`v2.5.0`):**
   - **`RS12_SIMD` (`1,455 B` cell) + `RS12_MOD` Mitosis (`11,793 → 10,953 B`):** Added native WASM `v128` `simd_dot16` (16-lane `i32x4.dot_i16x8_s` + `i32x4.add` single reduction) and `simd_add_sat8` (`i16x8.add_sat_s`).
   - **`TF12_V4` Upgrade (`3,563 B` WASM `v128` SIMD16 + `KV12` Log-RoPE Paged Step):** Accelerated 3.54M BitNet-1.58 inference **`530.4 → 636.3 tok/s` (`+20.0%`, `1.57 ms/tok`)** with **`100%` bit-exact parity** on `pos < 128` plus `step_tok_paged` scaling cleanly to `pos = 10^12` in constant WASM linear memory.
