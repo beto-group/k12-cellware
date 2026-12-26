@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v1.9.1)
+# K12 Cellware (`k12-cellware` v1.9.2)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -25,13 +25,17 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.5 MB`) + one cold store (`~2.8 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v1.9.1`)
-- **Executable capsules:** **`145` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
-- **Cold store (`k12_cold.k12f`):** **`~3.51 MB`** single file (`>300x` word-lexicon dedup, `~26.4x` source-lexicon dedup)
+## Measured Footprint (`v1.9.2`)
+- **Executable capsules:** **`146` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
+- **Cold store (`k12_cold.k12f`):** **`~3.53 MB`** single file (`>299x` word-lexicon dedup, `~26x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v1.9.1`)
+## Verified Release Metrics (`v1.9.2`)
+- **Runtime Security Hardening + Continuous SOC 2 / ISO 27001:2022 / GDPR Readiness (`v1.9.2`, `SG12` `8,562 B` + `SG12_COMP` `11,088 B` + `WB12` global headers + `WB12_D` routes):**
+  - **Global OWASP HTTP Security Headers (`WB12`):** Every response now enforces `Content-Security-Policy` (`default-src 'self'`, `wasm-unsafe-eval`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`, and RFC 9116 **`/.well-known/security.txt`**.
+  - **PII/Secret DLP, Input WAF & Tamper-Evident Audit Chain (`SG12`):** Added live PII & credential scanner/redactor (`POST /api/security/scan-pii`), OWASP path-traversal/SSRF/XSS/SQLi/prompt-injection firewall (`POST /api/security/inspect` → `403` on attacks), default-deny `require-lease`, and SHA-256 hash-chained tamper-evident audit logging (`GET /api/security/audit-log`).
+  - **Honest Continuous Compliance Evidence, GDPR DSAR/RoPA & 72h Breach Triage (`SG12_COMP`):** Live fabric evidence collector & control-matrix scorer for **SOC 2 (AICPA TSC)**, **ISO/IEC 27001:2022 (Annex A)**, and **GDPR (EU 2016/679)** (`GET /api/security/trust`, `GET /api/security/compliance`), machine-readable **Article 30 RoPA** (`GET /api/security/ropa`), automated **Art. 15/17/20 DSAR** signed receipts (`POST /api/security/dsar`), and **Art. 33 72-hour breach triage** (`POST /api/security/incident`). Explicitly sets `certified: false` / `self_assessed_readiness_only: true` and lists the independent CPA/CB/DPA organizational controls required for formal third-party attestation. Gated in `BD12_PURE` (**`29/29`**, `zero_bash: true`).
 - **Hardware WASM `v128` SIMD + 4.88M-Pos Quiet-Filtered `H=128` 4-Bucket NNUE Chess (`v1.9.1`, `RS12_MOD` `11,640 B` + `CH12_BB/EVAL/ENG` + `CH12_W0..W13` → `15,956 B` `wasm32`, 55 fns, zero `.rs` edits):** Added hardware WASM `v128` SIMD intrinsics (`simd_acc_add`, `simd_acc_sub`, `simd_screlu8` using `v128.load8x8_s`, `i16x8.add/sub/mul`, `i32x4.dot_i16x8_s`) directly inside `RS12_MOD`, boosting search throughput to **`2.1M–2.47M NPS`** in V8 with bit-exact accumulator parity! Upgraded NNUE to a quiet-filtered **4.88M-position `(768 → 128)×2 → 4`-bucket SCReLU** net (`99,600 B` raw sharded across 14 `< 9.7 KB` cells, `val_mae(|cp|<=400)` improved `89.8 cp → 77.3 cp`) + Improving Heuristic + IIR. Pure SIMD `H=128` (`600k` nodes, ~260 ms/mv) scored **`2W-0D-2L (50%)`** vs **Stockfish 19 (`2500 Elo`)** and **`1W-1D-2L (37.5%)`** vs **Stockfish 19 (`2700 Elo`)**; **Hybrid 75% SIMD `H=128` + 25% PeSTO** (default) beat Pure **`3W-0D-1L (75%)`** — calibrating to **`~2700–2780 Elo`**!
 - **Live x402 v2 Facilitator & Full Institutional Sphere-12 Quant Desk (`v1.9.1`, `PAY12` `7,378 B`, `TR12` `9,361 B`, `TR12_STAT` `9,460 B`, `TR12_VOL` `4,916 B`, `TR12_PORT` `10,433 B`, `TR12_EXEC` `9,232 B`):**
   - **`PAY12` Live x402 v2:** Connected to live **`https://x402.org/facilitator`** (`GET /api/pay/facilitator` → `ok: true`, `11` supported `x402Version: 2` kinds) + strict lease-gated `POST /api/pay/set-address` (zero private keys).

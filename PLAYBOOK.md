@@ -36,7 +36,7 @@ chmod +x "$ASSET" && ln -sf "$ASSET" k12-cellware
 ./k12-cellware --call BD12 verify-pure --cold ./k12_cold.k12f
 ./k12-cellware --call ND12 node-status --cold ./k12_cold.k12f
 ```
-Confirm `ok: true`, `failed: 0`, and `BD12_PURE` `passed: 27`.
+Confirm `ok: true`, `failed: 0`, and `BD12_PURE` `passed: 29`.
 
 ### 4. Wire Local MCP Automatically (Pick Installed Clients)
 - **Claude Code:**
