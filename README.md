@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v1.4.0)
+# K12 Cellware (`k12-cellware` v1.5.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -15,13 +15,14 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runti
 - **Main Site Terms (`BETO.888` MIT Core Releases):** https://www.beto.group/tos
 - **Privacy Policy:** https://www.beto.group/privacy
 
-## Measured Footprint (`v1.4.0`)
-- **Executable capsules:** **`113` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
-- **Cold store (`k12_cold.k12f`):** **`~2.4 MB`** single file (`>220x` word-lexicon dedup, `~45x` source-lexicon dedup)
+## Measured Footprint (`v1.5.0`)
+- **Executable capsules:** **`114` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
+- **Cold store (`k12_cold.k12f`):** **`~2.7 MB`** single file (`>295x` word-lexicon dedup, `~47x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v1.4.0`)
+## Verified Release Metrics (`v1.5.0`)
+- **10x `RS12` Pure-Grid Compiler + Full Lucide Chess Controls + Network-First SW (`v1.5.0`):** replaced 9-level fixed-fold descent + O(N²) char-loop lexing in `RS12` (`10,345 B`) with Pratt precedence climbing and native-`replace` lexing (zero `.rs` edits) — cutting `CH12_ENG` compile time **`9,244 ms -> 1,050 ms` (~8.8x faster)**, `VM12` compile time **`11,090 ms -> 901 ms` (~12.3x faster)**, browser-WASM live recompile to **`1,551 ms`**, and full `BD12 verify-release` to **`58s`** (`476/476` tests). Fixed `PW12` Service Worker stale `.js`/`.k12f`/`?v=` caching, and split Chess into `CH12_UI` (`8,162 B`) + `CH12_JS` (`10,713 B`, served at `/app/chess/app.js?v=<sha8>`) restoring all Lucide-icon controls (**New, Undo, Hint, Flip, Switch Side White/Black, AI On / 2P Local, Bot vs Bot Arena, Depth 1–4, Recompile**) on an equal-tile 8×8 board with vector Staunton SVG pieces.
 - **`BD12 verify-release`:** **`RELEASE_GATE=PASS (100% ZERO-PYTHON)`** (CI verified on Ubuntu & macOS via [verify.yml](.github/workflows/verify.yml); `v0.7.1` fixed Bash 5.2 escaped-quote matching in `BD12_GATE`)
 - **Social Link Previews (`v0.7.3`):** Custom `1200x630` monochrome BETO.GROUP PNG thumbnails (`/og/*.png`, `<80 KB` each) + Open Graph (`og:*`), Twitter Card (`summary_large_image`), canonical URL, and `180x180` Apple Touch Icon tags across all 8 routes (`/`, `/paper`, `/terms`, `/app/`, `/app/chess/`, `/app/qr/`, `/app/media/`, `/app/prism/`).
 - **`BM12` regression suite:** **`87/87 (100%)`**
