@@ -1,11 +1,11 @@
-# K12 Cellware (`k12-cellware` v2.9.1)
+# K12 Cellware (`k12-cellware` v2.10.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
 A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, sparse transcoder, quant desk, multi-node mesh, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one LZ4-compressed deduplicated binary cold store (`k12_cold.k12f`, **`K12F v5`**, `1.45 MB`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4`) → `v2.4.0` (`KV12` + `FP12` + `HQ12` + `XS12`) → `v2.5.0` (`RS12_SIMD` + `TF12_WGPU` + `TR12_ALPHA` + Browser WASM Lab) → `v2.6.0` (`K12F v5` LZ4 + `TF12-v5` `10.23M` + Live WebGPU + `CH12` `simd_screlu16` + `MS12`) → `v2.7.0` (`SA12` Sparse Transcoder + Live `TF12-v5`) → `v2.8.0` (`BG12` PBWM Gated Working Memory + `SL12` Hippocampal Sleep-Replay) → `v2.9.0` (`BG12` Wake→Sleep VQ-32 Discrete Attractor + `SL12` Live Ingestion + Fail-Closed Night-Cycle) → **`v2.9.1` (`QA12` Grid-Native Release & QA Pathing, Single-Source `BD12::version` Parity, Synced `PAPER.md v3.1`, Clean-Room Stranger-Install CI & Safe VPS Disk Hardening)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
+*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4`) → `v2.4.0` (`KV12` + `FP12` + `HQ12` + `XS12`) → `v2.5.0` (`RS12_SIMD` + `TF12_WGPU` + `TR12_ALPHA` + Browser WASM Lab) → `v2.6.0` (`K12F v5` LZ4 + `TF12-v5` `10.23M` + Live WebGPU + `CH12` `simd_screlu16` + `MS12`) → `v2.7.0` (`SA12` Sparse Transcoder + Live `TF12-v5`) → `v2.8.0` (`BG12` PBWM + `SL12` Sleep-Replay) → `v2.9.0` (`BG12` Wake→Sleep VQ-32 + `SL12` Live Ingestion) → `v2.9.1` (`QA12` 5-Layer Release QA + Clean-Room CI) → **`v2.10.0` (`RB12`/`ROS12` Cinema Motion-Control Robotics + Live `/app/3d/` CineBot, `PM12`/`ML12` Persistent Auto-Pivot DAG & `CY12` Authorized Cyber Lab)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
@@ -27,14 +27,18 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v2.9.1`)
-- **Executable capsules:** **`168` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`, `548 × 2 = 1,096` tests PASS, `BD12_PURE 57/57`, `QA12 JS syntax 7/7 + 0 missing DOM IDs`)
+## Measured Footprint (`v2.10.0`)
+- **Executable capsules:** **`174` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`, `554 × 2 = 1,108` tests PASS, `BD12_PURE 61/61`, `QA12 JS syntax 8/8 + 0 missing DOM IDs`)
 - **Native `K12F v5` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`2.87 MB`)** for `TF12-v5` (`10.23M` BitNet-1.58 + `HQ12` `FWHT-4`)
-- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.45 MB` (`1,522,699 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (`>306.5x` word-lexicon dedup, **`52.94x`** source-lexicon dedup)
+- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.47 MB` (`1,539,643 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (`>306.9x` word-lexicon dedup, **`53.11x`** source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`306 KB`** (`no_std`, zero dependencies, supports `K12F v1–v5` LZ4, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,383` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v2.9.1`)
+## Verified Release Metrics (`v2.10.0`)
+- **Cinema Motion-Control Robotics, OMH-Class Persistent DAG & Authorized Cyber Lab (`v2.10.0`):**
+  - **`RB12` (`10,609 B`) + `ROS12` (`2,630 B`) + Live `/app/3d/` CineBot Tab (`S3D12_JS_B` `4,613 B`):** Analytic 6-DOF kinematics (`bolt_jr`, `ur10e`, `kuka_kr10`) with branch-cut-free wrist pan (`wrap_pi`), quintic minimum-jerk S-curves, 4 formal safety invariants (reachability/joint limits, velocity, singularity, **talent keep-out cylinder**), **`XS12`** take seals, **`403`** e-stop/collision/`SG12_NOCA` interlock, interactive arm + **Camera POV** preview, and 1-click **Nuke `.chan`**, **ROS 2 `JointTrajectory` JSON**, and **MuJoCo MJCF `.xml`** exporters. *(Hardware EtherCAT/RTDE `1 kHz` servo loops, genlock/FIZ motors, and full-mesh MuJoCo convex contact remain bridged runtimes.)*
+  - **`PM12` (`3,344 B`) + `ML12` (`3,184 B`) in `/app/lab/`:** Persistent goal loops with pause/resume + auto-pivot after 2 consecutive failures (`symbolic_direct → decompose_dag → rattle_contract_synth → sleep_replay_retrieve`), topological wave DAG scheduling with cycle detection, `MS12` slices, and local-first `k12_local` zero-token bypass routing.
+  - **`CY12` (`2,659 B`):** Strictly defensive posture/header/DLP/dependency auditor locked by `authorized_scopes` (`403` on unlisted targets), `ML12` remediation DAGs, and `HHJ12_T` deception status board.
 - **Grid-Native 5-Layer Release & QA Path (`v2.9.1` — `QA12`, Grid #168, `6,030 B`):**
   - **Single-Source Version (`BD12::version`):** Eliminated drift across `/`, `/paper`, and `/app/lab/` (`LD12`, `LD12_PAPER`, `LB12_UI` all read `BD12::version` dynamically, with SHA-8 cache-busting on `app.js`, `wasm-lab.js`, and `tf5-sa12.js`).
   - **Automated Gate (`BD12_PURE 57/57` + `BD12_GATE_B`):** `QA12::verify-parity` (`7/7`), `QA12::verify-js-syntax` (Node `vm.Script` `7/7` JS bundles + `0` missing DOM IDs across `LB12`, `CH12`, `S3D12`), `QA12::verify-live` (25 HTTPS routes, live version + `paper.md` SHA parity, VPS timers, RSS `< 256 MB`, `/` disk `< 90%`).

@@ -2,8 +2,8 @@
 
 **Author:** BETO GROUP LLC (d/b/a BETO.GROUP) — https://k12.beto.group/  
 **Date:** December 26, 2026  
-**Version:** 3.1 (Unified Phase I + Phase II Architecture Paper — `v2.9.1`)  
-**Repository:** https://github.com/beto-group/k12-cellware (`v2.9.1`)  
+**Version:** 3.2 (Unified Phase I + Phase II Architecture Paper — `v2.10.0`)  
+**Repository:** https://github.com/beto-group/k12-cellware (`v2.10.0`)  
 **Terms & License:** https://k12.beto.group/terms (`LICENSE.md`, Terms v8)
 
 ---
@@ -349,3 +349,15 @@ In `v1.4.0`, K12 Cellware achieved **Stage-1 Self-Hosting**:
   3. **Unattended operational soak:** Automated daily `k12-paper-ledger.timer` (`00:00`) and `k12-night-cycle.timer` (`03:00`) require 7–30 days of unattended longitudinal observation to confirm flat RSS and healthy replay drift.
   4. **Manifest JSON payload:** `/api/tf12/v5/manifest` is `33,365 B` (index of all `246` SHA-256 shard hashes); every individual weight shard remains strictly `<= 12,288 B`.
   5. **Browser QA tooling:** `QA12::verify-js-syntax` verifies syntax, zero `innerHTML`, and DOM-ID bindings headlessly in CI; full interactive Chrome click QA additionally runs whenever Chrome remote debugging is active locally.
+
+### Appendix Z: `v2.10.0` — Cinema Motion-Control Robotics (`RB12` + `ROS12`), OMH-Class Persistent DAG (`PM12` + `ML12`) & Authorized Cyber Lab (`CY12`)
+- **Cinema Motion-Control Robotics (`RB12` `10,609 B`, `ROS12` `2,630 B`, `S3D12_JS_B` `4,613 B` → `/app/3d/`):**
+  - Analytic 6-DOF kinematics (`bolt_jr`, `ur10e`, `kuka_kr10`) with branch-cut-free wrist pan (`q5 = wrap_pi(dyaw - q1 - π)` eliminating `±π` orbit velocity spikes), quintic minimum-jerk S-curves ($10u^3 - 15u^4 + 6u^5$), FIZ focus/focal/vFOV interpolation, and 4 formal safety invariants (reachability & joint limits, angular velocity `vmax`, singularity clearance, and **talent keep-out cylinder**).
+  - Exporters generate **Nuke `.chan`**, **ROS 2 `trajectory_msgs/msg/JointTrajectory` JSON**, and **MuJoCo MJCF `.xml`** from one `XS12`-sealed trajectory (`take_seal`).
+  - `ROS12` enforces e-stop latch, `RB12` `safety_ok` gate (`403` on talent collision), and exact SHA-256 `SG12_NOCA` approval digest for non-dry-run `rosbridge` v2 dispatches.
+  - **Honest Robotics Boundary:** K12 owns pre-viz, kinematics, S-curve planning, formal safety gating, and VFX/ROS 2 export. Hard real-time `1 kHz` servo fieldbuses (`EtherCAT` / `KUKA RSI` / `UR RTDE` on RT-PREEMPT Linux), physical genlock/SMPTE timecode/Preston FIZ motors, full-mesh MuJoCo convex contact physics, and ROS 2 vendor drivers remain bridged runtimes.
+- **OMH-Class Persistent Mode & DAG Local-First Router (`PM12` `3,344 B`, `ML12` `3,184 B`):**
+  - `PM12` adds round-tracked persistent goals with pause/resume and automatic strategy pivot after 2 consecutive failures (`symbolic_direct → decompose_dag → rattle_contract_synth → sleep_replay_retrieve`), sealed via `XS12`.
+  - `ML12` adds topological wave DAG scheduling with cycle detection, `MS12` disjoint slice planning, and local-first lane routing (`k12_local` zero-token fast-path vs `quick`/`deep`/`ultrabrain`).
+- **Authorized-Scope Defensive Cyber Lab (`CY12` `2,659 B`):** Strictly defensive posture/header/DLP/dependency auditor locked by an explicit `authorized_scopes` allowlist (`403` on unauthorized targets) with `ML12` remediation DAGs and `HHJ12_T` deception status board.
+- **Verification (`v2.10.0`):** `174` cells, `30` shards, `554 × 2 = 1,108` tests, `BD12_PURE 61/61`, `QA12 JS syntax 8/8 + 0 missing DOM IDs`, `28/28` live HTTPS routes (`v2.10.0` parity across `/`, `/paper`, `/app/lab/`, `/app/3d/`), `K12F v5` `1.47 MB`.
