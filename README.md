@@ -1,11 +1,11 @@
-# K12 Cellware (`k12-cellware` v2.7.0)
+# K12 Cellware (`k12-cellware` v2.8.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
 A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, sparse transcoder, quant desk, multi-node mesh, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one LZ4-compressed deduplicated binary cold store (`k12_cold.k12f`, **`K12F v5`**, `1.44 MB`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4`) → `v2.4.0` (`KV12` + `FP12` + `HQ12` + `XS12`) → `v2.5.0` (`RS12_SIMD` + `TF12_WGPU` + `TR12_ALPHA` + Browser WASM Lab) → `v2.6.0` (`K12F v5` LZ4 + `TF12-v5` `10.23M` + Live WebGPU + `CH12` `simd_screlu16` + `MS12`) → **`v2.7.0` (`SA12` Sparse Transcoder Explicit Pattern Grids + 3-Seed T4 Compositional A/B + Live Browser `TF12-v5` + `WB12_F` & `LB12_JS_C` Mitosis)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
+*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4`) → `v2.4.0` (`KV12` + `FP12` + `HQ12` + `XS12`) → `v2.5.0` (`RS12_SIMD` + `TF12_WGPU` + `TR12_ALPHA` + Browser WASM Lab) → `v2.6.0` (`K12F v5` LZ4 + `TF12-v5` `10.23M` + Live WebGPU + `CH12` `simd_screlu16` + `MS12`) → `v2.7.0` (`SA12` Sparse Transcoder + Live `TF12-v5`) → **`v2.8.0` (`BG12` PBWM Gated Working Memory `125×` Unseen Composition + `SL12` Hippocampal Sleep-Replay & Autonomous Night-Cycle Self-Evolve Timer)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
@@ -27,14 +27,21 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v2.7.0`)
-- **Executable capsules:** **`165` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`, `544 × 2 = 1,088` tests PASS, `BD12_PURE 53/53`)
+## Measured Footprint (`v2.8.0`)
+- **Executable capsules:** **`167` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`, `547 × 2 = 1,094` tests PASS, `BD12_PURE 55/55`)
 - **Native `K12F v5` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`2.87 MB`)** for `TF12-v5` (`10.23M` BitNet-1.58 + `HQ12` `FWHT-4`)
-- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.44 MB` (`1,508,195 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (`>306.3x` word-lexicon dedup, **`52.4x`** source-lexicon dedup)
+- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.45 MB` (`1,516,284 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (`>306.4x` word-lexicon dedup, **`52.8x`** source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`306 KB`** (`no_std`, zero dependencies, supports `K12F v1–v5` LZ4, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,383` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v2.7.0`)
+## Verified Release Metrics (`v2.8.0`)
+- **Brain-Inspired PBWM Working Memory & Night-Cycle Sleep-Replay (`v2.8.0` — `BG12` + `SL12`):**
+  - **`BG12` Basal-Ganglia Gated Working-Memory Loop (`4,143 B` cell → `706 B` freestanding `wasm32`, `/api/brain/bg12/wasm`, `/api/brain/status`):** 8-register PFC scratchpad + multi-cycle BG gating. Verified in Node V8: **`1,024/1,024 (100.0%)`** exact 2-step compositions + arbitrary 5-step unseen chains.
+  - **3-Way Tesla T4 Empirical Proof (End-to-End, ZERO Intermediate `h` Supervision, `25%` Strictly Unseen `(OP1, OP2)` Pairs, 3 Seeds):**
+    - *Dense MLP (1-pass):* `seen=100.0%`, **`unseen_comp=4.43%`**, `purity=27.9%`, `task_a_retention=3.99%`
+    - *`SA12` Sparse (1-pass):* `seen=100.0%`, **`unseen_comp=0.26%`**, **`purity=80.08%`**, **`task_a_retention=100.0%`**
+    - *`SA12 + BG12` (2-cycle PBWM):* `seen=100.0%`, **`unseen_comp=32.55%` (`125×` vs `SA12` 1-pass, `7.3×` vs Dense 1-pass!)**, `purity=64.9%`, **`task_a_retention=100.0%`**, `task_b=100.0%`
+  - **`SL12` Hippocampal Sleep-Replay & Night-Cycle Self-Evolve (`8,008 B` cell, `/api/brain/night-cycle`, `/api/brain/journal`, `/api/brain/episode`):** Prioritized Sharp-Wave Ripple replay → developmental cosine-dedup & stale-trace pruning → skill consolidation (`SK12_A` + `CL12`) → `AU12` autonomous self-evolution → `TR12_REGIME` daily paper snapshot → `AD12` integrity audit → `XS12` 256-bit involutory SHA-256 XOR journal seal. Runs autonomously nightly at `03:00` via VPS `k12-night-cycle.timer`.
 - **Sparse Transcoder & Explicit Pattern-Grid Pack (`v2.7.0` — `SA12`, Live Browser `TF12-v5`, `WB12_F`/`LB12_JS_C` Mitosis):**
   - **`SA12` Top-K Sparse Transcoder (`6,456 B` cell → `1,515 B` freestanding `wasm32-simd128`, `/api/sa12/{wasm,status,transcode,crystallize}`):** `M=4,096` explicit pattern slots (`D=64`, `K=16` active = **`99.61%` sparse**) using `simd_dot16` and per-pattern exact fixed-point scaling (`dec_den`). Verified live in Node V8: **`4/4` planted pattern hits**, **`44.4 µs`** per 4,096-slot scan, online `sae_crystallize` residual L2 drop **`7,184,571 → 4,682` (`1,535x` drop)** with **`0` drift** on prior patterns.
   - **Honest 3-Seed Tesla T4 Compositional & Continual-Learning A/B Receipt (`2-step 8×8 mod 32`, `25%` strictly unseen `(OP1, OP2)` pairs):**
