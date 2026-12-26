@@ -1,4 +1,4 @@
-# K12 Gridware (`k12-pure` v0.7.1)
+# K12 Gridware (`k12-pure` v0.7.2)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-pure/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-pure/actions/workflows/verify.yml)
 
@@ -15,14 +15,15 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runti
 - **Main Site Terms (`BETO.888` MIT Core Releases):** https://www.beto.group/tos
 - **Privacy Policy:** https://www.beto.group/privacy
 
-## Measured Footprint (`v0.7.1`)
+## Measured Footprint (`v0.7.2`)
 - **Executable capsules:** **`102` grids** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` grids over `12,000 B`)
 - **Cold store (`k12_cold.k12f`):** **`~2.4 MB`** single file (`>220x` word-lexicon dedup, `~45x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v0.7.1`)
+## Verified Release Metrics (`v0.7.2`)
 - **`BD12 verify-release`:** **`RELEASE_GATE=PASS (100% ZERO-PYTHON)`** (CI verified on Ubuntu & macOS via [verify.yml](.github/workflows/verify.yml); `v0.7.1` fixed Bash 5.2 escaped-quote matching in `BD12_GATE`)
+- **Social Link Previews (`v0.7.2`):** Custom `1200x630` monochrome BETO.GROUP PNG thumbnails (`/og/*.png`, `<80 KB` each) + Open Graph (`og:*`), Twitter Card (`summary_large_image`), canonical URL, and `180x180` Apple Touch Icon tags across all 8 routes (`/`, `/paper`, `/terms`, `/app/`, `/app/chess/`, `/app/qr/`, `/app/media/`, `/app/prism/`).
 - **`BM12` regression suite:** **`87/87 (100%)`**
 - **`RS12` + `RS12_CHK` + `RS12_MOD` + `RS12_B` pure-grid Rust compiler:** ownership/immutability/borrow checking, `while` loops, linear memory (`mem_load`/`mem_store`), **byte memory (`mem_load8`/`mem_store8`)**, and **multi-function cross-calls** → verified `wasm32` (`fib(10)=55`, `mem_sum(5)=15`, 2-fn byte tokenizer `is_ws` + `count_tokens` = `6` in `188 B` WASM), `aarch64`, `rv32i`, and `k12` capsules — live playground at https://k12.beto.group/app/
 - **`LB12` + `LB12_B` `100`-case held-out blind eval:** **`93/100 (93%)`**, **`leakage_blocked: 0`** (`math: 30/30`, `rs12: 15/15`, `lm12: 15/15`, `chat_blind: 10/10`, `sec: 14/15`, `nn12: 9/15`) — honest gaps reported without overfitting
