@@ -1,11 +1,11 @@
-# K12 Cellware (`k12-cellware` v2.2.0)
+# K12 Cellware (`k12-cellware` v2.3.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
 A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, quant desk, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v4`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*Roadmap shipped for public release: `v0.8.0` → `v1.0.0` → `v2.0.0` (`K12F v3` native binary shards) → `v2.1.0` (`TF12-v3` 771K BitNet 1.58 + Pure-Grid 3D/VFX `/app/3d/` + `TR12_REGIME` + `FG12` Forge) → **`v2.2.0` (`10.4x` Faster `Arc` CoW Zero-Clone VM + `K12F v4` Frequency-Sorted `uleb128` Cold Store `-1.64 MB` + Lazy Grid Compile + `1.91x` Faster `TF12-v3` BitNet LUT `2,260 tok/s` + 2×2 Instant Orbit `/app/3d/`)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
+*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4` `uleb128`) → **`v2.3.0` (`S3D12_WGPU` 640×400 WebGPU Compute Path Tracer + `TF12-v4` 3.54M BitNet 1.58 Lazy `<= 12 KB` Shard Streaming + `FG12` Hot-Forge + `TR12_REGIME` Persistent Equity Chart + `PAY12` CI Fix)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
