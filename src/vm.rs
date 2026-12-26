@@ -67,6 +67,51 @@ pub fn sha256_hex(s: &str) -> String {
     out
 }
 
+pub fn sha256_bytes_hex(data: &[u8]) -> String {
+    let mut out = String::with_capacity(64);
+    for b in sha256_bytes(data) { out.push_str(&format!("{b:02x}")); }
+    out
+}
+
+pub fn b64_encode(data: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    for ch in data.chunks(3) {
+        let b0 = ch[0] as u32;
+        let b1 = if ch.len() > 1 { ch[1] as u32 } else { 0 };
+        let b2 = if ch.len() > 2 { ch[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(T[((n >> 18) & 63) as usize] as char);
+        out.push(T[((n >> 12) & 63) as usize] as char);
+        out.push(if ch.len() > 1 { T[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if ch.len() > 2 { T[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+pub fn b64_decode(s: &str) -> Result<Vec<u8>, String> {
+    let mut vals = Vec::with_capacity(s.len());
+    for b in s.bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62, b'/' => 63,
+            b'=' | b' ' | b'\n' | b'\r' | b'\t' => continue,
+            _ => return Err("bad b64".into()),
+        };
+        vals.push(v);
+    }
+    let mut out = Vec::with_capacity(vals.len() * 3 / 4);
+    for ch in vals.chunks(4) {
+        if ch.len() < 2 { break; }
+        out.push((ch[0] << 2) | (ch[1] >> 4));
+        if ch.len() > 2 { out.push((ch[1] << 4) | (ch[2] >> 2)); }
+        if ch.len() > 3 { out.push((ch[2] << 6) | ch[3]); }
+    }
+    Ok(out)
+}
+
 fn hex_to_32(hex: &str) -> Result<[u8; 32], String> {
     if hex.len() != 64 { return Err("bad sha256 len".into()); }
     let mut out = [0u8; 32];
@@ -457,6 +502,7 @@ pub enum OpId {
     Lower, Upper, Trim, Split, Join, StartsWith, Replace, Chars, CharCode, FromCharCode, Range,
     NowSecs, Str, Num, JsonParse, JsonStr, Sha256, Intern, Word, WordId, LexiconStats,
     CallGrid, GridData, GridSetData, GridMapGet, GridMapPut, GridMapPut2, GridSave, GridIds, GridMeta, GridSrc, GridDefine, TryGridDefine, GridDelete, HttpFetch,
+    BlobPut, BlobGet, BlobList, BlobDel,
 }
 
 impl OpId {
@@ -488,6 +534,7 @@ impl OpId {
             "grid-save" => Self::GridSave, "grid-ids" => Self::GridIds, "grid-meta" => Self::GridMeta,
             "grid-src" => Self::GridSrc, "grid-define" => Self::GridDefine, "try-grid-define" => Self::TryGridDefine, "grid-delete" => Self::GridDelete,
             "http-fetch" => Self::HttpFetch,
+            "blob-put" => Self::BlobPut, "blob-get" => Self::BlobGet, "blob-list" => Self::BlobList, "blob-del" => Self::BlobDel,
             _ => return None,
         })
     }
@@ -688,6 +735,7 @@ pub struct GridCapsule {
 #[derive(Clone, Debug, Default)]
 pub struct GridFabric {
     pub grids: BTreeMap<String, GridCapsule>,
+    pub blobs: BTreeMap<String, Vec<u8>>,
     pub lexicon: UnifiedLexicon,
     pub word_lexicon: UnifiedLexicon,
     pub cold_path: Option<PathBuf>,
@@ -804,7 +852,7 @@ impl GridFabric {
     }
 
     fn call_depth(&mut self, gid: &str, fname: &str, args: &[GridVal], depth: usize) -> Result<GridVal, String> {
-        if depth > 256 { return Err("max recursion".into()); }
+        if depth > 2048 { return Err("max recursion".into()); }
         let gfn = self.grids.get(gid).and_then(|g| g.fns.get(fname)).cloned()
             .ok_or_else(|| format!("fn '{fname}' not found in '{gid}'"))?;
         let mut frame = vec![GridVal::Null; gfn.frame_size.max(gfn.arity)];
@@ -832,7 +880,7 @@ impl GridFabric {
     }
 
     fn eval_expr(&mut self, expr: &Expr, slots: &mut [GridVal], cur: &str, depth: usize) -> Result<GridVal, String> {
-        if depth > 256 { return Err("max recursion".into()); }
+        if depth > 2048 { return Err("max recursion".into()); }
         match expr {
             Expr::Null => Ok(GridVal::Null),
             Expr::Bool(b) => Ok(GridVal::Bool(*b)),
@@ -1064,11 +1112,36 @@ impl GridFabric {
                 }
             }
             OpId::SortBy => {
-                let key = g(1).as_str_owned(); let desc = g(2).as_bool();
                 let mut xs = match g(0) { GridVal::List(l) => l, _ => Vec::new() };
+                let k_arg = g(1);
+                let desc = g(2).as_bool();
+                if matches!(k_arg, GridVal::Closure { .. }) {
+                    let mut keyed: Vec<(f64, String, GridVal)> = Vec::with_capacity(xs.len());
+                    for x in xs {
+                        let kv = self.call_closure(&k_arg, &[x.clone()], depth)?;
+                        let (kf, ks) = match &kv {
+                            GridVal::Str(s) => (0.0, s.clone()),
+                            _ => (kv.as_f64(), String::new()),
+                        };
+                        keyed.push((kf, ks, x));
+                    }
+                    keyed.sort_by(|a, b| {
+                        let o = if !a.1.is_empty() || !b.1.is_empty() { a.1.cmp(&b.1) }
+                                else { a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal) };
+                        if desc { o.reverse() } else { o }
+                    });
+                    return Ok(GridVal::List(keyed.into_iter().map(|t| t.2).collect()));
+                }
+                let key = k_arg.as_str_owned();
                 xs.sort_by(|x, y| {
-                    let vx = match x { GridVal::Map(m) => m.get(&key).map(|v| v.as_f64()).unwrap_or(0.0), _ => 0.0 };
-                    let vy = match y { GridVal::Map(m) => m.get(&key).map(|v| v.as_f64()).unwrap_or(0.0), _ => 0.0 };
+                    let vx = match x {
+                        GridVal::Map(m) if !key.is_empty() => m.get(&key).map(|v| v.as_f64()).unwrap_or(0.0),
+                        _ => x.as_f64(),
+                    };
+                    let vy = match y {
+                        GridVal::Map(m) if !key.is_empty() => m.get(&key).map(|v| v.as_f64()).unwrap_or(0.0),
+                        _ => y.as_f64(),
+                    };
                     let o = vx.partial_cmp(&vy).unwrap_or(std::cmp::Ordering::Equal);
                     if desc { o.reverse() } else { o }
                 });
@@ -1272,6 +1345,33 @@ impl GridFabric {
                     Ok(GridVal::Map(m))
                 }
             }
+            OpId::BlobPut => {
+                let id = g(0).as_str_owned();
+                let raw = b64_decode(&g(1).as_str_owned())?;
+                if raw.len() > GRID_MAX_BYTES { return Err(format!("blob exceeds 12KB: {}", raw.len())); }
+                let sh = sha256_bytes_hex(&raw);
+                let sz = raw.len() as i64;
+                self.blobs.insert(id.clone(), raw);
+                let mut m = BTreeMap::new();
+                m.insert("ok".into(), GridVal::Bool(true));
+                m.insert("id".into(), GridVal::Str(id));
+                m.insert("bytes".into(), GridVal::Int(sz));
+                m.insert("sha256".into(), GridVal::Str(sh));
+                Ok(GridVal::Map(m))
+            }
+            OpId::BlobGet => {
+                let id = g(0).as_str_owned();
+                Ok(self.blobs.get(&id).map(|b| GridVal::Str(b64_encode(b))).unwrap_or(GridVal::Null))
+            }
+            OpId::BlobList => {
+                let pfx = g(0).as_str_owned();
+                let ks = self.blobs.keys().filter(|k| k.starts_with(&pfx)).map(|k| GridVal::Str(k.clone())).collect();
+                Ok(GridVal::List(ks))
+            }
+            OpId::BlobDel => {
+                let id = g(0).as_str_owned();
+                Ok(GridVal::Bool(self.blobs.remove(&id).is_some()))
+            }
         }
     }
 
@@ -1281,10 +1381,16 @@ impl GridFabric {
         let tests = self.grids.get(gid).map(|gr| gr.tests.clone()).unwrap_or_default();
         for (tname, ce) in tests {
             let mut frame = vec![GridVal::Null; ce.frame_size];
-            let ok = self.eval_expr(&ce.expr, &mut frame, gid, 0).map(|v| v.as_bool()).unwrap_or(false);
-            if !ok {
-                if let Some(p) = prev { self.grids.insert(gid.to_string(), p); } else { self.grids.remove(gid); }
-                return Err(format!("grid-define rollback: {gid}::{tname} failed"));
+            match self.eval_expr(&ce.expr, &mut frame, gid, 0) {
+                Ok(v) if v.as_bool() => {}
+                Ok(v) => {
+                    if let Some(p) = prev { self.grids.insert(gid.to_string(), p); } else { self.grids.remove(gid); }
+                    return Err(format!("grid-define rollback: {gid}::{tname} failed (got: {})", v.to_json()));
+                }
+                Err(e) => {
+                    if let Some(p) = prev { self.grids.insert(gid.to_string(), p); } else { self.grids.remove(gid); }
+                    return Err(format!("grid-define rollback: {gid}::{tname} error ({e})"));
+                }
             }
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -1360,7 +1466,7 @@ impl GridFabric {
             }
         }
         out.extend_from_slice(b"K12F");
-        out.extend_from_slice(&2u16.to_le_bytes());
+        out.extend_from_slice(&3u16.to_le_bytes());
         out.extend_from_slice(&(self.lexicon.words.len() as u32).to_le_bytes());
         out.extend_from_slice(&(self.grids.len() as u32).to_le_bytes());
         for w in &self.lexicon.words {
@@ -1410,6 +1516,15 @@ impl GridFabric {
                 }
             }
         }
+        // K12F v3: native content-addressed <=12KB binary shards (zero base64/lexicon bloat)
+        out.extend_from_slice(&(self.blobs.len() as u32).to_le_bytes());
+        for (id, data) in &self.blobs {
+            out.extend_from_slice(&(id.len() as u16).to_le_bytes());
+            out.extend_from_slice(id.as_bytes());
+            out.extend_from_slice(&sha256_bytes(data));
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(data);
+        }
         out
     }
 
@@ -1432,7 +1547,7 @@ impl GridFabric {
         if &buf[off..off+4] != b"K12F" { return Err("bad K12F magic".into()); }
         off += 4;
         let ver = u16::from_le_bytes([buf[off], buf[off+1]]); off += 2;
-        if ver != 1 && ver != 2 { return Err(format!("bad K12F ver {ver}")); }
+        if ver < 1 || ver > 3 { return Err(format!("bad K12F ver {ver}")); }
         let wc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
         let gc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
         let mut words = Vec::with_capacity(wc);
@@ -1464,7 +1579,7 @@ impl GridFabric {
             if src.len() != rl || sha256_hex(&src) != sh { return Err(format!("integrity mismatch: {id}")); }
             fab.register_source_opts(&src, Some(&id), Some(sp), eval_data)?;
         }
-        if ver == 2 {
+        if ver >= 2 {
             need(off, 20)?;
             let total_refs = u64::from_le_bytes(buf[off..off+8].try_into().unwrap()) as usize; off += 8;
             let raw_bytes = u64::from_le_bytes(buf[off..off+8].try_into().unwrap()) as usize; off += 8;
@@ -1498,6 +1613,22 @@ impl GridFabric {
                     dmap.insert(k, v);
                 }
                 if let Some(g) = fab.grids.get_mut(&id) { g.data = dmap; }
+            }
+            if ver >= 3 && off + 4 <= buf.len() {
+                let bc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
+                for _ in 0..bc {
+                    need(off, 2)?;
+                    let il = u16::from_le_bytes([buf[off], buf[off+1]]) as usize; off += 2;
+                    need(off, il + 36)?;
+                    let id = String::from_utf8_lossy(&buf[off..off+il]).to_string(); off += il;
+                    let sh = &buf[off..off+32]; off += 32;
+                    let dl = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
+                    if dl > GRID_MAX_BYTES { return Err(format!("blob exceeds 12KB: {id}")); }
+                    need(off, dl)?;
+                    let data = buf[off..off+dl].to_vec(); off += dl;
+                    if sha256_bytes(&data) != sh { return Err(format!("blob integrity mismatch: {id}")); }
+                    fab.blobs.insert(id, data);
+                }
             }
         }
         Ok(fab)

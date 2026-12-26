@@ -548,9 +548,45 @@ fn main() {
             let mut rel = match GridFabric::load_fabric(&packed) { Ok(r) => r, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
             let rep2 = rel.verify_all();
             let ok = rep.ok && rep2.ok;
-            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v2\",\"k12f_ver\":2,\"grids\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
-                ok, rep.grids, rep.passed, rep.failed, rep2.passed, rep2.failed, rep.raw_total_bytes, rep.max_capsule_bytes, packed.len(), fab.lexicon.stats_val().to_json(), fab.word_lexicon.stats_val().to_json());
+            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v2\",\"k12f_ver\":3,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
+                ok, rep.grids, fab.blobs.len(), rep.passed, rep.failed, rep2.passed, rep2.failed, rep.raw_total_bytes, rep.max_capsule_bytes, packed.len(), fab.lexicon.stats_val().to_json(), fab.word_lexicon.stats_val().to_json());
             if !ok { eprintln!("FAILURES: {:?} {:?}", rep.failures, rep2.failures); std::process::exit(1); }
+        }
+        "--show" => {
+            let Some(gid) = args.get(2) else { eprintln!("Usage: k12_pure --show <GRID> [cold]"); std::process::exit(2); };
+            let p = args.get(3).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            let fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            match fab.grids.get(gid) { Some(g) => println!("{}", g.src), None => { eprintln!("not found: {gid}"); std::process::exit(1); } }
+        }
+        "--fns" => {
+            let Some(gid) = args.get(2) else { eprintln!("Usage: k12_pure --fns <GRID> [cold]"); std::process::exit(2); };
+            let p = args.get(3).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            let fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            match fab.grids.get(gid) {
+                Some(g) => {
+                    let fns: Vec<String> = g.fns.keys().map(|k| format!("\"{k}\"")).collect();
+                    println!("{{\"grid\":\"{}\",\"sphere\":{},\"bytes\":{},\"headroom\":{},\"fns\":[{}]}}", g.id, g.sphere, g.bytes, 12000isize - g.bytes as isize, fns.join(","));
+                }
+                None => { eprintln!("not found: {gid}"); std::process::exit(1); }
+            }
+        }
+        "--blobs" => {
+            let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            let fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let tot: usize = fab.blobs.values().map(|v| v.len()).sum();
+            let ids: Vec<String> = fab.blobs.keys().map(|k| format!("\"{k}\"")).collect();
+            println!("{{\"ok\":true,\"count\":{},\"raw_bytes\":{},\"ids\":[{}]}}", fab.blobs.len(), tot, ids.join(","));
+        }
+        "--blob-put" => {
+            let (Some(id), Some(fpath)) = (args.get(2), args.get(3)) else { eprintln!("Usage: k12_pure --blob-put <ID> <FILE> [cold]"); std::process::exit(2); };
+            let p = args.get(4).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let raw = match fs::read(fpath) { Ok(b) => b, Err(e) => { eprintln!("BLOB_READ_ERR: {e}"); std::process::exit(1); } };
+            if raw.len() > 12288 { eprintln!("BLOB_ERR: {} > 12288 B", raw.len()); std::process::exit(1); }
+            let sz = raw.len();
+            fab.blobs.insert(id.clone(), raw);
+            if let Err(e) = fab.save_cold(&p) { eprintln!("SAVE_ERR: {e}"); std::process::exit(1); }
+            println!("{{\"ok\":true,\"id\":\"{id}\",\"bytes\":{sz}}}");
         }
         "--chat" => {
             let mut cold = default_cold_path();

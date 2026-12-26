@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v1.9.4)
+# K12 Cellware (`k12-cellware` v2.0.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -25,13 +25,24 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.5 MB`) + one cold store (`~2.8 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v1.9.4`)
-- **Executable capsules:** **`165` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,981 B`, `0` cells over `12,000 B`)
-- **Cold store (`k12_cold.k12f`):** **`~3.98 MB`** single file (`>295x` word-lexicon dedup, `~23x` source-lexicon dedup)
-- **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
-- **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
+## Measured Footprint (`v2.0.0`)
+- **Executable capsules:** **`140` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,982 B`, `0` cells over `12,000 B`) — **25 legacy base64 weight cells retired into native `K12F v3` binary shards!**
+- **Native `K12F v3` binary shards:** **`23` SHA-256 raw shards (`257,660 B`, each `<= 12,288 B`)** holding `TF12-v2` Q4+BPE weights (`158 KB`) + `CH12` SIMD NNUE weights (`99.6 KB`) with zero base64 bloat — restoring `source_lexicon` dedup from **`23.37x → 49.61x`**!
+- **Cold store (`k12_cold.k12f`, `K12F v3`):** **`~3.85 MB`** single file (`>300x` word-lexicon dedup, **`49.61x`** source-lexicon dedup)
+- **Browser VM (`k12_vm.wasm`):** **`291 KB`** (`no_std`, zero dependencies, supports `K12F v3` binary shards + `blob-*` + upgraded `SortBy` offline in browser `CacheStorage`)
+- **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,286` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v1.9.4`)
+## Verified Release Metrics (`v2.0.0`)
+- **Stage-0 Kernel `v2.0.0` (`K12F v3` + `SortBy` + CLI Introspection + Recursion 2048):**
+  - **Native Content-Addressed `<= 12,288 B` Binary Shards (`K12F v3`, backwards-compatible with `v1`/`v2`):** Added `blob-put`, `blob-get`, `blob-list`, `blob-del` builtins + SHA-256 verification on load in both native & browser WASM (`k12_vm.wasm`). Migrating all `CH12` + `TF12` neural weights out of base64 Lisp cells deleted 25 weight cells and boosted `source_lexicon` dedup **`23.37x → 49.61x`** (`unique_bytes 298 KB → 85 KB`)!
+  - **Fixed `OpId::SortBy` for Scalars & Lambdas:** Permanently resolved the silent-zero fallback trap by supporting lambda comparators `(sort-by xs (lam (x) ...))`, scalar numeric lists, and map field keys identically.
+  - **Developer Ergonomics:** Added native `--show <G>`, `--fns <G>`, `--blobs`, `--blob-put <ID> <FILE>`, lifted recursion cap `256 → 2048`, and added rich `--define` rollback value/error diagnostics.
+- **`TF12-v2` Closed-Loop Autonomous Agent (`3L D=96 6Hq/2Hkv GQA RoPE SwiGLU QAT-Int4 + 256-Vocab BPE`, `264,864` params → `2,929 B` `wasm32` `v128` SIMD, zero `rustc`):**
+  - Trained with Quantization-Aware Training (`Int4` `[-7..+7]` per-row) + 128 learned BPE subword merges (`1.80x` shorter token sequences), stored in 14 native `K12F v3` binary shards (`154,752 B` weights + `3,308 B` BPE).
+  - Verified **`8/8 (100%)` exact match** vs PyTorch FP32 with **`cos = 0.9999`** logit similarity across every single prompt at **`3,715 BPE tok/s`** in Node V8!
+  - **Closed-Loop Tool Execution Live in https://k12.beto.group/app/lab/:** `TF12-v2` runs 100% on-device in browser WASM SIMD, emits `<call GRID FN ARGS>`, and `/app/lab/` automatically executes the live K12 grid call (`TR12_VOL`, `TR12_PORT`, `TR12_DESK`, `SG12_COMP`, `SG12_NOCA`, `DX12`, `MG12`, `PAY12`) and displays the real executed JSON result.
+- **Live 80/20 Kraken Quant Incubation (`GET /api/trade/incubation` + `/app/lab/`):** Runs live 180-day Kraken `XBTUSD` split (80% dev vs 20% sealed hold-out + live drift check) — honestly surfacing regime sensitivity (`+13.21%` dev vs `-3.02%` unseen `mean_reverting_chop` hold-out).
+- **Honest `CH12` `H=256` Keep-Only-If-Improved Gate:** Migrated our verified `~2700–2780 Elo` `H=128` (`77.3 cp` MAE) SIMD NNUE into 9 native `K12F v3` binary shards (`ch12_b0..b8`, bit-exact `99,600 B`). A single-pass `5.6M`-position `H=256` MPS experiment (`93.9 cp` MAE) was honestly rejected by our keep-only-if-improved gate; `K12F v3` now makes multi-epoch `50M+` `H=256`/`H=512` `3000+ Elo` weight packs zero-bloat whenever GPU budget is run. Gated in `BD12_PURE` (**`37/37`**, `zero_bash: true`).
 - **Interactive K12 Live Lab (`v1.9.4`, `LB12_UI` `5,473 B` + `LB12_JS` `5,000 B` + `UI12` + `WB12_E` → https://k12.beto.group/app/lab/):** Zero-`innerHTML` monochrome browser UI running **`TF12-Nano` (`2.7 KB` WASM `v128` SIMD + `76 KB` Int8 weights) 100% on-device in the browser**, plus one-click live Kraken **GARCH(1,1) MLE** & **4-asset Portfolio Risk-Parity**, **SOC 2 / ISO 27001 / GDPR Readiness + DLP/WAF + 12-Sphere Ontology**, and **`MG12` K12-Anything / `DX12` Preflight**.
 - **`MG12` "K12-Anything" Verified Migration Harness (`v1.9.4`, `6,011 B`, Sphere 2):** ROI triage (`POST /api/migrate/triage` — explicitly recommends **`KEEP_ORIGINAL`** for I/O-bound glue vs `MIGRATE_TO_WASM_SIMD` / `MIGRATE_TO_PURE_CELL`), `<= 12 KB` cell scaffolding with `DX12` preflight (`POST /api/migrate/scaffold`), golden + held-out differential parity verification (`POST /api/migrate/diff-verify`), and rollback-safe `mutation-gate` testing.
 - **NVIDIA NOCA 5-Rule External Authority Gate & Governed 12-Sphere Ontology (`v1.9.4`, `SG12_NOCA` `7,672 B`, Sphere 4):** Enforces (1) Separation of Authority (`403` on credentials in agent payloads), (2) Observation-Bound `state_id` (`409` on stale state), (3) Reconciliation-over-Replay (`idempotency_key` deduplication), (4) Exact-Call Approvals bound to `sha256(grid|fn|args|state_id)` (`POST /api/security/noca-authorize`), and (5) Evidence-Gated Completion rejecting unverified `"done"` claims with `400` (`POST /api/security/noca-verify-done`), plus a versioned, owner-tagged **12-Sphere Ontology Catalog** (`GET /api/security/ontology`). Gated in `BD12_PURE` (**`35/35`**, `zero_bash: true`).
