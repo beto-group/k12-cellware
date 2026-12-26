@@ -1,17 +1,19 @@
-# K12 Cellware (`k12-cellware` v2.0.0)
+# K12 Cellware (`k12-cellware` v2.1.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
-A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, playground, cartridge validator, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v2`).
+A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, quant desk, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v3`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*Roadmap shipped for public release: `v0.8.0` (120-case eval + prebuilt CLI binaries), `v0.9.0` (self-hosting `RS12` 5-fn S-Expr VM), `v0.9.5` (`120/120` blind eval, `250/250` zero-leak stress harness & on-device `Ask K12`), and **`v1.0.0` (Open `CT12` Cell Marketplace + desktop CLI + browser WASM sandbox + MCP + Paper v3.0)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
+*Roadmap shipped for public release: `v0.8.0` → `v1.0.0` → `v1.9.4` → `v2.0.0` (`K12F v3` native binary shards) → **`v2.1.0` (`TF12-v3` 771K-param 1.58-bit Ternary BitNet WASM SIMD + Pure-Grid 3D/VFX/CAD/Cloth/Path-Tracer/Nuke Engine `/app/3d/` + `TR12_REGIME` Live 4-Asset Regime Switcher + `CH12` Stockfish-17 History Gravity/Malus + `FG12` Autonomous Rattle Forge)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
+- **K12 Live Lab (`TF12-v3` 1.58-bit BitNet WASM Agent, `TR12_REGIME`, `SG12`/`NOCA`, `FG12` Rattle Forge):** https://k12.beto.group/app/lab/
+- **K12 3D & VFX Engine (`S3D12` WASM Arnold/KeyShot Path Tracer, MoI NURBS `.OBJ`/`.STL`, Houdini SOP DAG, Maya 2-Bone IK, ZBrush Sculpt, Marvelous XPBD Cloth, Nuke Linear Comp):** https://k12.beto.group/app/3d/
 - **Architecture Paper v3.0 (HTML reader):** https://k12.beto.group/paper · Raw: [PAPER.md](PAPER.md)
 - **Spare-Device Fleet Node (`ND12` — Zero Disk Wipe, Zero Sudo):** https://k12.beto.group/app/node/ · Agent Playbook: [PLAYBOOK.md](PLAYBOOK.md) · https://k12.beto.group/PLAYBOOK.md
-- **Curated On-Device Sandbox (`CH12` ~2750+ Elo WASM `v128` SIMD `H=128` 4-Bucket NNUE Chess, `ND12` Fleet Node, `RT12`+`ANTT12`+`XM12` Rattle Formal Verification, `RA12` HAR-to-Cell API Synthesizer, `HHJ12_T` 6-Trap Tar Pit, `PAY12` Live x402 v2, `TR12`+`TR12_STAT`+`TR12_VOL`+`TR12_PORT`+`TR12_EXEC` Institutional Quant Desk, `RS12` S-Expr VM, `Ask K12`, `Cells (CT12)` Marketplace, `IG12`+`QR12` DNA, `VD12` Media, Prism Drift, `RV12` RISC-V):** https://k12.beto.group/app/
+- **Curated On-Device Sandbox (`CH12` WASM SIMD NNUE Chess, `S3D12` 3D/VFX, `TF12-v3` BitNet Lab, `RS12`, `Ask K12`, `Cells (CT12)`, `IG12`/`QR12`, `VD12`, Prism Drift, `RV12`):** https://k12.beto.group/app/
 - **License & Terms v8:** [LICENSE.md](LICENSE.md) · https://k12.beto.group/terms
 - **Main Site Terms (`BETO.888` MIT Core Releases):** https://www.beto.group/tos
 - **Privacy Policy:** https://www.beto.group/privacy
@@ -23,16 +25,32 @@ Paste this into **Claude Code**, **Codex**, **Cursor**, or **Antigravity** on an
 Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.group/PLAYBOOK.md (zero disk wipe, zero sudo required, supports macOS arm64, Linux x86_64, Linux arm64 / Raspberry Pi).
 ```
 
-Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.5 MB`) + one cold store (`~2.8 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
+Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v2.0.0`)
-- **Executable capsules:** **`140` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,982 B`, `0` cells over `12,000 B`) — **25 legacy base64 weight cells retired into native `K12F v3` binary shards!**
-- **Native `K12F v3` binary shards:** **`23` SHA-256 raw shards (`257,660 B`, each `<= 12,288 B`)** holding `TF12-v2` Q4+BPE weights (`158 KB`) + `CH12` SIMD NNUE weights (`99.6 KB`) with zero base64 bloat — restoring `source_lexicon` dedup from **`23.37x → 49.61x`**!
-- **Cold store (`k12_cold.k12f`, `K12F v3`):** **`~3.85 MB`** single file (`>300x` word-lexicon dedup, **`49.61x`** source-lexicon dedup)
-- **Browser VM (`k12_vm.wasm`):** **`291 KB`** (`no_std`, zero dependencies, supports `K12F v3` binary shards + `blob-*` + upgraded `SortBy` offline in browser `CacheStorage`)
-- **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,286` non-test LOC**, `std`-only bare `rustc`
+## Measured Footprint (`v2.1.0`)
+- **Executable capsules:** **`148` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,981 B`, `0` cells over `12,000 B`)
+- **Native `K12F v3` binary shards:** **`30` SHA-256 raw shards (`344,300+ B`, each `<= 12,288 B`)** holding `TF12-v3` 771K-param 1.58-bit Ternary BitNet weights (`241,408 B` across `20` shards + BPE) + `CH12` SIMD NNUE weights (`99,600 B` across `9` shards)
+- **Cold store (`k12_cold.k12f`, `K12F v3`):** **`~3.95 MB`** single file (`>300x` word-lexicon dedup, **`>50x`** source-lexicon dedup)
+- **Browser VM (`k12_vm.wasm`):** **`291 KB`** (`no_std`, zero dependencies, runs `K12F v3` binary shards + `blob-*` + upgraded `SortBy` offline in browser `CacheStorage`)
+- **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,285` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v2.0.0`)
+## Verified Release Metrics (`v2.1.0`)
+- **`TF12-v3` 1.58-Bit Ternary BitNet Autonomous Agent (`771,200` params → `3,212 B` `wasm32` `v128` SIMD, zero `rustc`):**
+  - Scaled from `264K` Q4 (`TF12-v2`) to **`4L, D=128, 8Hq/2Hkv` (4:1 GQA), RoPE, Pre-RMSNorm, SwiGLU, KV-Cache, 1.58-bit Ternary BitNet (`{-1, 0, +1}` packed 4 trits/byte) + 256-Vocab BPE (`771,200` params)** in `241,408 B` across **`20` native `K12F v3` SHA-256 binary shards** (2.91x more params in only 1.56x the bytes!).
+  - Verified **`36/36 (100.0%)` exact match** across all 36 K12 multi-domain tool/reasoning prompts with **`cos = 0.99847`** logit parity vs PyTorch FP32-STE at **`1,184 BPE tok/s`** in Node V8!
+  - Live closed-loop execution in **https://k12.beto.group/app/lab/** now dispatches `TR12_REGIME`, `TR12_VOL`, `TR12_PORT`, `TR12_DESK`, `SG12_COMP`, `SG12_NOCA`, `S3D12_CAD`, `S3D12_SIM`, `S3D12_REN`, `FG12`, `DX12`, `MG12`, and `PAY12`.
+- **Pure-Grid 3D, VFX, CAD, Sculpt, Cloth, Path-Tracer & Compositor Suite (`S3D12_CAD` `7.3 KB` + `S3D12_PROC` `7.6 KB` + `S3D12_SIM` `5.2 KB` + `S3D12_REN` `10.6 KB` + `S3D12_UI`/`S3D12_JS` → https://k12.beto.group/app/3d/):**
+  - **Arnold Monte Carlo PBR Path Tracer + KeyShot HDRI Studio + Nuke ACES Grade (`S3D12_REN` → `4,280 B` `wasm32`, compiled live by `RS12_MOD`, zero `rustc`, zero Three.js):** Progressive 3-bounce Monte Carlo GI, MoI smooth-fillet SDF CSG, 3 switchable KeyShot studio HDRI domes, drag-to-orbit camera, live Nuke Exposure/Lift/Saturation sliders + ACES Filmic tone mapping, plus pure-grid Nuke 32-bit float node DAG (`Constant → Merge/over/plus/screen/multiply → Grade → ACES`).
+  - **MoI 3D Rational NURBS & Exact SDF CSG (`S3D12_CAD`):** Cox-de Boor rational B-spline curve/loft revolution, CSG fillet/chamfer/shell booleans, and 1-click real **`.OBJ`** & **`.STL`** CAD exports (`/api/3d/obj`, `/api/3d/stl`).
+  - **Houdini SOP Node Graph + 3ds Max Modifier Stack + Maya Analytic 2-Bone IK (`S3D12_PROC`):** Deterministic topological DAG (`grid`/`sphere`/`noise`/`twist`/`bend`/`taper`/`array`/`subdivide`/`merge`) and interactive Law-of-Cosines 2-bone IK solver with pole vector (`/api/3d/proc`, `/api/3d/ik`).
+  - **ZBrush Sculpt Brushes & Marvelous Designer / Houdini Vellum XPBD Cloth (`S3D12_SIM`):** Smoothstep `inflate`/`clay`/`pinch`/`flatten`/`crease` sculpt strokes + 2D front/back sewing-pattern panels stitched via real Extended Position Based Dynamics (XPBD) seam/stretch constraints over avatar collision (`/api/3d/cloth`).
+- **`TR12_REGIME` Regime-Adaptive Multi-Asset Quant Desk (`8,813 B`, `GET /api/trade/regime`):**
+  - Hurst Exponent (R/S) + Kaufman Efficiency Ratio (ER-14) + realized volatility regime switcher (`trending_deploy` / `chop_cash_protect` / `vol_crisis_throttle`) with strictly causal next-bar-open backtesting, inverse-vol risk parity, and live paper-ledger snapshots (zero exchange keys).
+  - Verified live on 180-day Kraken 80/20 sealed hold-out across `XBTUSD`, `ETHUSD`, `SOLUSD`, `PAXGUSD`: **improved `XBTUSD` OOS `-2.86% → -1.38%` (`+1.48%` gain while slashing max drawdown `15.1% → 1.56%`)**, **improved `ETHUSD` OOS `-7.11% → -3.99%` (`+3.12%` gain)**, and lifted 4-asset average OOS by **`+0.66%`**.
+- **`CH12` Stockfish-17 Search Upgrade (Ablation-Verified Winner):**
+  - Controlled 3-way A/B ablation against `v2.0.0` at equal 25k nodes/move proved **Stockfish-17 History Gravity + Quiet History Malus** (`CH12_EVAL` + `CH12_ENG` → `16,244 B` WASM) cuts depth-6 nodes (`277,697 → 276,328`) and wins **`+6 =1 -5` (`54.2%`)** head-to-head. Uncalibrated CorrHist and unfiltered ProbCut regressed (`0.0%`) and were strictly rejected by our keep-only-if-improved gate.
+- **`FG12` Autonomous Prompt → Rattle-Verified Cell Forge (`3,720 B`, `POST /api/forge/spec`, `/api/forge/custom`):**
+  - Chains `DX12:preflight-source` + `RT12:verify-and-compile` (`#[total]`, `requires`/`ensures`, `ANTT12` cubical proofs, `XM12` WASM verifier, zero cheat tokens) into one verifiable pipeline live in `/app/lab/`.
 - **Stage-0 Kernel `v2.0.0` (`K12F v3` + `SortBy` + CLI Introspection + Recursion 2048):**
   - **Native Content-Addressed `<= 12,288 B` Binary Shards (`K12F v3`, backwards-compatible with `v1`/`v2`):** Added `blob-put`, `blob-get`, `blob-list`, `blob-del` builtins + SHA-256 verification on load in both native & browser WASM (`k12_vm.wasm`). Migrating all `CH12` + `TF12` neural weights out of base64 Lisp cells deleted 25 weight cells and boosted `source_lexicon` dedup **`23.37x → 49.61x`** (`unique_bytes 298 KB → 85 KB`)!
   - **Fixed `OpId::SortBy` for Scalars & Lambdas:** Permanently resolved the silent-zero fallback trap by supporting lambda comparators `(sort-by xs (lam (x) ...))`, scalar numeric lists, and map field keys identically.
