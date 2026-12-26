@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v0.7.4)
+# K12 Cellware (`k12-cellware` v0.8.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -15,24 +15,60 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runti
 - **Main Site Terms (`BETO.888` MIT Core Releases):** https://www.beto.group/tos
 - **Privacy Policy:** https://www.beto.group/privacy
 
-## Measured Footprint (`v0.7.4`)
-- **Executable capsules:** **`102` grids** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` grids over `12,000 B`)
+## Measured Footprint (`v0.8.0`)
+- **Executable capsules:** **`103` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
 - **Cold store (`k12_cold.k12f`):** **`~2.4 MB`** single file (`>220x` word-lexicon dedup, `~45x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v0.7.4`)
+## Verified Release Metrics (`v0.8.0`)
 - **`BD12 verify-release`:** **`RELEASE_GATE=PASS (100% ZERO-PYTHON)`** (CI verified on Ubuntu & macOS via [verify.yml](.github/workflows/verify.yml); `v0.7.1` fixed Bash 5.2 escaped-quote matching in `BD12_GATE`)
 - **Social Link Previews (`v0.7.3`):** Custom `1200x630` monochrome BETO.GROUP PNG thumbnails (`/og/*.png`, `<80 KB` each) + Open Graph (`og:*`), Twitter Card (`summary_large_image`), canonical URL, and `180x180` Apple Touch Icon tags across all 8 routes (`/`, `/paper`, `/terms`, `/app/`, `/app/chess/`, `/app/qr/`, `/app/media/`, `/app/prism/`).
 - **`BM12` regression suite:** **`87/87 (100%)`**
 - **`RS12` + `RS12_CHK` + `RS12_MOD` + `RS12_B` pure-grid Rust compiler:** ownership/immutability/borrow checking, `while` loops, linear memory (`mem_load`/`mem_store`), **byte memory (`mem_load8`/`mem_store8`)**, and **multi-function cross-calls** → verified `wasm32` (`fib(10)=55`, `mem_sum(5)=15`, 2-fn byte tokenizer `is_ws` + `count_tokens` = `6` in `188 B` WASM), `aarch64`, `rv32i`, and `k12` capsules — live playground at https://k12.beto.group/app/
-- **`LB12` + `LB12_B` `100`-case held-out blind eval:** **`93/100 (93%)`**, **`leakage_blocked: 0`** (`math: 30/30`, `rs12: 15/15`, `lm12: 15/15`, `chat_blind: 10/10`, `sec: 14/15`, `nn12: 9/15`) — honest gaps reported without overfitting
-- **`LB12_B:run-chat-eval` `100`-prompt offline stress harness:** **`98/100 (98%)`**, **`provenance_leaks: 0`** (`math: 26/26`, `rs12: 12/12`, `chat_core: 10/10`, `docs_lm: 11/12`, `abstain: 19/20`, `adversarial: 20/20`)
+- **`LB12` + `LB12_B` + `LB12_C` `120`-case held-out blind eval:** **`116/120 (96.67%)`**, **`leakage_blocked: 0`** (`math: 34/34`, `rs12: 19/19`, `lm12: 19/19`, `sec: 19/19`, `chat_blind: 10/10`, `nn12: 15/19`; `LB12_C` unseen `19/20`) — honest `nn3_audit`/`nn9`/`nn10`/`nn19` misses published openly
+- **`LB12_B:run-chat-eval` `100`-prompt offline stress harness:** **`100/100 (100%)`**, **`provenance_leaks: 0`** (`math: 26/26`, `rs12: 12/12`, `chat_core: 10/10`, `docs_lm: 12/12`, `abstain: 20/20`, `adversarial: 20/20`)
 - **`PV12` provenance watermark:** **`60/60` bits (`5/5` spots)** blind parity verification + fabric DNA SHA-256
 - **`CT12` installable `<= 12 KB` cartridges:** validates size, sphere, tests, protected core list, and forbidden tokens before atomic install
 - **`HHJ12` + `HHJ12_W`:** non-banning adaptive honeypot, decoy `/.env` honeytokens, and sector-targeted verifiable micro-work handshake (`4` campaigns)
 
-## Quickstart (Bare `rustc`, Zero Cargo)
+## Quickstart (Prebuilt Binaries — Zero `rustc` Required)
+Download the matching binary + `k12_cold.k12f` from [GitHub Releases](https://github.com/beto-group/k12-cellware/releases/latest) (built automatically by [release.yml](.github/workflows/release.yml) on every tag):
+
+```bash
+# macOS (arm64)
+curl -fsSLO https://github.com/beto-group/k12-cellware/releases/latest/download/k12-cellware-macos-arm64
+curl -fsSLO https://github.com/beto-group/k12-cellware/releases/latest/download/k12_cold.k12f
+chmod +x k12-cellware-macos-arm64 && ./k12-cellware-macos-arm64 --verify-all ./k12_cold.k12f
+
+# Linux (x86_64)
+curl -fsSLO https://github.com/beto-group/k12-cellware/releases/latest/download/k12-cellware-linux-x86_64
+curl -fsSLO https://github.com/beto-group/k12-cellware/releases/latest/download/k12_cold.k12f
+chmod +x k12-cellware-linux-x86_64 && ./k12-cellware-linux-x86_64 --verify-all ./k12_cold.k12f
+```
+
+## 1-Command MCP Setup (Claude Code, Cursor, Codex, Antigravity)
+- **Claude Code:**
+  ```bash
+  claude mcp add k12-cellware -- /path/to/k12-cellware-macos-arm64 --mcp /path/to/k12_cold.k12f
+  ```
+- **Codex:**
+  ```bash
+  codex mcp add k12-cellware -- /path/to/k12-cellware-macos-arm64 --mcp /path/to/k12_cold.k12f
+  ```
+- **Cursor / Antigravity (`mcp.json`):**
+  ```json
+  {
+    "mcpServers": {
+      "k12-cellware": {
+        "command": "/path/to/k12-cellware-macos-arm64",
+        "args": ["--mcp", "/path/to/k12_cold.k12f"]
+      }
+    }
+  }
+  ```
+
+## Build From Source (Bare `rustc`, Zero Cargo)
 ```bash
 # 1. Build stage-0 kernel (zero Cargo, crates, Python, or .sh)
 mkdir -p target/release
