@@ -1,11 +1,11 @@
-# K12 Cellware (`k12-cellware` v2.9.0)
+# K12 Cellware (`k12-cellware` v2.9.1)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
 A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, sparse transcoder, quant desk, multi-node mesh, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one LZ4-compressed deduplicated binary cold store (`k12_cold.k12f`, **`K12F v5`**, `1.45 MB`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4`) → `v2.4.0` (`KV12` + `FP12` + `HQ12` + `XS12`) → `v2.5.0` (`RS12_SIMD` + `TF12_WGPU` + `TR12_ALPHA` + Browser WASM Lab) → `v2.6.0` (`K12F v5` LZ4 + `TF12-v5` `10.23M` + Live WebGPU + `CH12` `simd_screlu16` + `MS12`) → `v2.7.0` (`SA12` Sparse Transcoder + Live `TF12-v5`) → `v2.8.0` (`BG12` PBWM Gated Working Memory + `SL12` Hippocampal Sleep-Replay) → **`v2.9.0` (`BG12` Wake→Sleep VQ-32 Discrete Attractor `89.13%` Mean / `94.92%` Peak Unseen Composition + `SL12` Live Signal Auto-Ingestion + Fail-Closed Rollback-Guarded VPS Night-Cycle + Green Release CI)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
+*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4`) → `v2.4.0` (`KV12` + `FP12` + `HQ12` + `XS12`) → `v2.5.0` (`RS12_SIMD` + `TF12_WGPU` + `TR12_ALPHA` + Browser WASM Lab) → `v2.6.0` (`K12F v5` LZ4 + `TF12-v5` `10.23M` + Live WebGPU + `CH12` `simd_screlu16` + `MS12`) → `v2.7.0` (`SA12` Sparse Transcoder + Live `TF12-v5`) → `v2.8.0` (`BG12` PBWM Gated Working Memory + `SL12` Hippocampal Sleep-Replay) → `v2.9.0` (`BG12` Wake→Sleep VQ-32 Discrete Attractor + `SL12` Live Ingestion + Fail-Closed Night-Cycle) → **`v2.9.1` (`QA12` Grid-Native Release & QA Pathing, Single-Source `BD12::version` Parity, Synced `PAPER.md v3.1`, Clean-Room Stranger-Install CI & Safe VPS Disk Hardening)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
@@ -27,14 +27,19 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v2.9.0`)
-- **Executable capsules:** **`167` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`, `547 × 2 = 1,094` tests PASS, `BD12_PURE 56/56`)
+## Measured Footprint (`v2.9.1`)
+- **Executable capsules:** **`168` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`, `548 × 2 = 1,096` tests PASS, `BD12_PURE 57/57`, `QA12 JS syntax 7/7 + 0 missing DOM IDs`)
 - **Native `K12F v5` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`2.87 MB`)** for `TF12-v5` (`10.23M` BitNet-1.58 + `HQ12` `FWHT-4`)
-- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.45 MB` (`1,517,750 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (`>305.9x` word-lexicon dedup, **`52.89x`** source-lexicon dedup)
+- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.45 MB` (`1,522,699 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (`>306.5x` word-lexicon dedup, **`52.94x`** source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`306 KB`** (`no_std`, zero dependencies, supports `K12F v1–v5` LZ4, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,383` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v2.9.0`)
+## Verified Release Metrics (`v2.9.1`)
+- **Grid-Native 5-Layer Release & QA Path (`v2.9.1` — `QA12`, Grid #168, `6,030 B`):**
+  - **Single-Source Version (`BD12::version`):** Eliminated drift across `/`, `/paper`, and `/app/lab/` (`LD12`, `LD12_PAPER`, `LB12_UI` all read `BD12::version` dynamically, with SHA-8 cache-busting on `app.js`, `wasm-lab.js`, and `tf5-sa12.js`).
+  - **Automated Gate (`BD12_PURE 57/57` + `BD12_GATE_B`):** `QA12::verify-parity` (`7/7`), `QA12::verify-js-syntax` (Node `vm.Script` `7/7` JS bundles + `0` missing DOM IDs across `LB12`, `CH12`, `S3D12`), `QA12::verify-live` (25 HTTPS routes, live version + `paper.md` SHA parity, VPS timers, RSS `< 256 MB`, `/` disk `< 90%`).
+  - **Clean-Room Stranger-Install CI (`verify.yml`):** Copies only `k12_pure` + `k12_cold.k12f` + `paper.md` into `/tmp/k12-cleanroom`, runs `--verify-all`, serves on `:18092`, and verifies `8/8` routes + `v2.9.1` parity + provenance `ok:true`.
+  - **Synced Paper (`PAPER.md v3.1` ↔ `paper.md`):** Adds Appendix Y (`v2.4.0–v2.9.1`) plus explicit honest scope limitations (quant `36` bars `p=0.4262`, curated-corpus `TF12-v5`, `8×8 mod 32` VQ-32 scope, longitudinal timer soak pending, `33 KB` manifest index).
 - **Wake→Sleep VQ-32 Discrete Attractor PFC & Live Night-Cycle Ingestion (`v2.9.0` — `BG12` + `SL12` + `WB12_F`):**
   - **5-Way Tesla T4 Empirical Proof (3 Seeds, `8×8 mod 32`, `25%` Strictly Unseen `(OP1, OP2)` Pairs, ZERO Intermediate `h` Supervision, ZERO Test Leakage):**
     - *Dense MLP (1-pass):* `seen=100.0%`, **`unseen=11.39%`** (`[8.79, 10.74, 14.65]`), `purity_op1=19.18%`, `purity_h=4.68%`

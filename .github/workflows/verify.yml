@@ -32,3 +32,28 @@ jobs:
 
       - name: Run 100-prompt offline conversational stress harness
         run: ./target/release/k12_pure --call LB12_B run-chat-eval --cold ./k12_cold.k12f
+
+      - name: Clean-room stranger install & live HTTP smoke test
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/k12-cleanroom && mkdir -p /tmp/k12-cleanroom
+          cp target/release/k12_pure k12_cold.k12f /tmp/k12-cleanroom/
+          cp PAPER.md /tmp/k12-cleanroom/paper.md
+          cd /tmp/k12-cleanroom
+          ./k12_pure --verify-all ./k12_cold.k12f >/dev/null
+          VER=$(./k12_pure --call BD12 version --cold ./k12_cold.k12f | tr -d '"\r\n')
+          ./k12_pure --serve 18092 ./k12_cold.k12f >/tmp/k12-cleanroom/srv.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true; rm -rf /tmp/k12-cleanroom' EXIT
+          for i in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:18092/api/provenance >/dev/null 2>&1 && break
+            sleep 0.25
+          done
+          for p in "/" "/paper" "/app/" "/app/lab/" "/api/provenance" "/api/brain/status" "/api/sa12/status" "/api/trade/ledger"; do
+            CODE=$(curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:18092${p}")
+            [ "$CODE" = "200" ] || { echo "FAIL clean-room $p -> HTTP $CODE" >&2; exit 1; }
+          done
+          curl -fsS http://127.0.0.1:18092/ | grep -q "v${VER}" || { echo "FAIL clean-room / missing v${VER}" >&2; exit 1; }
+          curl -fsS http://127.0.0.1:18092/app/lab/ | grep -q "v${VER}" || { echo "FAIL clean-room /app/lab/ missing v${VER}" >&2; exit 1; }
+          curl -fsS http://127.0.0.1:18092/api/provenance | grep -q '"ok":true' || { echo "FAIL clean-room provenance" >&2; exit 1; }
+          echo "PASS Clean-room install (v${VER}, 8/8 routes, verify-all OK)"
