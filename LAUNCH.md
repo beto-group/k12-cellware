@@ -1,8 +1,8 @@
-# Launching `k12-pure v0.6.0`
+# Launching `k12-pure v0.6.2`
 
-Everything needed to run, verify, integrate, sync, and extend `k12-pure` (`98` executable `<= 12,000 B` grids in one `k12_cold.k12f` + `274 KB` `k12_vm.wasm` + `std`-only bare-`rustc` kernel).
+Everything needed to run, verify, integrate, sync, and extend `k12-pure` (`99` executable `<= 12,000 B` grids in one `k12_cold.k12f` + `274 KB` `k12_vm.wasm` + `std`-only bare-`rustc` kernel).
 
-*Initial public release covers CLI, MCP, and on-device WASM PWA only (mobile apps are planned after `v0.6.0`).*
+*Initial public release covers CLI, MCP, Paper v2.0, and the non-chat on-device WASM sandbox only (public chat UI and mobile apps are deferred).*
 
 ## 1. Plug Into Any MCP Client (Claude / Antigravity / Cursor)
 ```json

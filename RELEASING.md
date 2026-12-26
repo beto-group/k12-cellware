@@ -1,9 +1,9 @@
-# Releasing `k12-pure` (`v0.6.0`)
+# Releasing `k12-pure` (`v0.6.2`)
 
-`k12-pure` is a standalone **Pure-Grid** neuro-symbolic runtime inside one `K12F v2` cold store (`k12_cold.k12f`, **`98` executable `<= 12,000 B` grids**) plus a zero-dependency Stage-0 `rustc` bootstrap (`src/{main,vm,host}.rs`).
+`k12-pure` is a standalone **Pure-Grid** neuro-symbolic runtime inside one `K12F v2` cold store (`k12_cold.k12f`, **`99` executable `<= 12,000 B` grids**) plus a zero-dependency Stage-0 `rustc` bootstrap (`src/{main,vm,host}.rs`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, and zero committed mobile source files.**  
-*Initial public release (`v0.6.0`) ships CLI, MCP, and WASM PWA only — no Android APK or iOS IPA artifacts.*
+*Initial public release (`v0.6.x`) ships CLI, MCP, Paper v2.0, and WASM sandbox only — no Android APK or iOS IPA artifacts.*
 
 ## Bootstrap Stage-0 (Bare `rustc`, Zero Cargo)
 ```bash
@@ -37,4 +37,4 @@ cp ./k12_vm.wasm ./dist/k12_vm.wasm
 ```
 
 ## Terms & Provenance
-Published by `BETO.GROUP LLC` under ToS v7 (https://k12.beto.group/terms). Every release carries `PV12` fabric DNA SHA-256 and `60/60` blind `NN12` parity watermarks.
+Published by `BETO GROUP LLC` under Terms v8 ([LICENSE.md](LICENSE.md), https://k12.beto.group/terms). Every release carries `PV12` fabric DNA SHA-256 and `60/60` blind `NN12` parity watermarks.

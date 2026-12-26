@@ -1,0 +1,206 @@
+# K12 Gridware: From a Sub-12 KB Pure-Rust Sovereign Stack to a 100% Pure-Grid Neuro-Symbolic Runtime
+
+**Author:** BETO GROUP LLC (d/b/a BETO.GROUP) — https://k12.beto.group/  
+**Date:** December 26, 2026  
+**Version:** 2.0 (Unified Phase I + Phase II Architecture Paper)  
+**Repository:** https://github.com/beto-group/k12-pure (`v0.6.2`)  
+**Terms & License:** https://k12.beto.group/terms (`LICENSE.md`, Terms v8)
+
+---
+
+## Abstract
+
+Modern software and AI-enabled systems routinely stitch together multi-gigabyte model weights, heterogeneous runtime interpreters (Python, Node.js), external reverse proxies, container orchestrators (`k3s`), and packfile-heavy version control (`.git`), creating large operational footprints and fragile dependency chains. **K12 Gridware** explores the opposite extreme across two consecutive architectural phases built by BETO GROUP LLC in December 2026:
+
+1. **Phase I — Pure-Rust Sovereign Substrate (`rust_kathara`, Dec 5–21, 2026):** Collapses edge TLS termination, post-quantum `KHTTP/12` transport, declarative cluster reconciliation, secrets management, deduplicated storage (`VFS12`), hash-chained version control (`GIT12`), multi-mode social feeds (`FD12`), lossless sub-12 KB SPA sharding (`AT12` + `CM8` + `WG12`), frontier-math primitives (`FM12`), and a `2895` Elo chess engine (`CH12`) into a single zero-dependency Pure-Rust codebase (`220` `.rs` files, `143,779` LOC) serving live HTTPS traffic in `~7.0 MB` RSS RAM.
+2. **Phase II — 100% Pure-Grid Runtime (`k12-pure`, Dec 22–26, 2026):** Goes one layer deeper by collapsing the runtime *itself* into a minimal, `std`-only bare-`rustc` stage-0 microkernel (`src/{main,vm,host}.rs`, `3,118` non-test LOC — zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python) executing **`99` self-contained `<= 12,000 B` S-expression grid capsules** across all **`12/12` Kathara spheres** inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v2`, `2.39 MB`, `220.5x` word-lexicon dedup). Phase II adds a pure-grid Rust compiler (`RS12` / `RS12_CHK` / `RS12_B`) emitting verified `wasm32` with loops and linear memory, an offline `274 KB` `no_std` browser VM (`k12_vm.wasm`), installable `<= 12 KB` cartridges (`CT12`), zero-leakage blind evaluation receipts (`LB12`: `15/15 = 100%`), `60/60`-bit blind neural parity watermarking (`PV12`), and non-banning adaptive defense (`HHJ12` + `HHJ12_W`).
+
+We report verified measurements from both phases alongside honest scope limitations — including the intentional deferral of the public web chat UI until conversational grounding is fully tested, the deferral of mobile APK/IPA artifacts past the initial public release, and explicit distinctions between held-out micro-benchmarks and frontier-scale external suites.
+
+---
+
+## 1. Introduction & Contributions
+
+Deploying autonomous agents alongside web portals, storage, TLS termination, and verification tooling usually requires gluing together unrelated ecosystems: Python/PyTorch servers for inference, Node.js toolchains for frontends, Caddy or Nginx for TLS, PostgreSQL/Redis for state, and Kubernetes (`k3s`) for orchestration. Every added layer introduces RAM overhead, supply-chain surface area, and operational drift.
+
+**K12 Gridware** tests whether an entire sovereign computing stack — and then its own executable runtime — can fit inside a verifiable **`<= 12 KB` capsule discipline**:
+
+- **Phase I (`rust_kathara`)** proved that *infrastructure* (edge TLS, orchestration, crypto, storage, VCS, lossless SPA delivery, and symbolic/associative reasoning) collapses into one zero-dependency Pure-Rust binary backed by a `<= 12 KB` core (`KT12`, `8,047 B`) and an append-only compressed cold store (`CL12`/`CZ12`).
+- **Phase II (`k12-pure`)** proved that *the runtime organs themselves* (router, compiler, verifier, MCP server, legal surface, web UI, cartridge validator, blind evaluator, provenance, and defense) can live as **`99` editable, hot-reloadable `<= 12,000 B` S-expression grid capsules** stored inside a single portable file (`k12_cold.k12f`) executed identically on native Linux/macOS, inside a `274 KB` offline browser WASM VM, or over stdio MCP.
+
+### Core Contributions
+1. **Dual-Tier `<= 12 KB` State + Content-Addressed Cold Recall (`KT12` + `CL12`/`CZ12`):** Strict byte-capped active cores paired with `sha256d`-verified, `CZ12`-compressed persistent storage and `O(1)` boot index reload.
+2. **Sovereign Single-Binary Edge, Cluster & Storage (`rust_kathara`):** Replaces Caddy, `k3s`, `hellpot`, Synapse, and five Python/Podman daemons in `~7.0 MB` RSS while cutting local workspace storage from `9.9 GB` to `1.8 GB` (`81.8%` reduction) via `VFS12`/`GIT12`.
+3. **Zero-Cargo, Zero-Python Pure-Grid Runtime (`k12-pure` + `K12F v2`):** `99` executable `<= 12,000 B` capsules (`max_capsule_bytes: 11,859 B`, `0` near cap), `220.5x` word-lexicon deduplication, atomic `0s`-downtime hot-reload, and a `274 KB` `no_std` WASM VM.
+4. **Pure-Grid Compilation, Verification & Provenance (`RS12`, `LB12`, `CT12`, `PV12`, `HHJ12`):** In-grid Rust-to-WASM compilation with borrow checking, loops, and linear memory; isolated blind evaluation receipts (`15/15 = 100%`, `leakage_blocked: 0`); `60/60`-bit blind weight-parity watermarks; and non-banning adaptive honeytoken defense with verifiable sector micro-work handshakes.
+5. **Lossless Sub-12 KB Web Delivery (`AT12` + Continuous `CM8` + `WG12`):** Serves full production web applications (`www.beto.group`) where every HTTP response and compressed data shard stays strictly `<= 12,288 B` without gzip.
+
+---
+
+## 2. Background & Related Work
+
+- **Compact & Quantized Inference:** Weight-quantized runtimes (`llama.cpp`, BitNet `b1.58` [10]) minimize memory bandwidth for transformer weights. K12's Phase I `qwen35_gguf` and `inkling2_gguf` engines support `Q4_K`/`Q6_K`/`Q8_0`/`BF16` and `pread` Top-8 MoE streaming, while offloading deterministic symbolic math, AST code search (`XJ12`), and routing entirely out of neural parameters.
+- **Linear-Time Associative Memory & Optimization:** Gated DeltaNet [1], Titans test-time surprise [2], Muon orthogonalized updates [3], DAPO [4], and Sinkhorn-Knopp mHC [5] motivate Phase I's `FM12` primitives (`frontier_math_grid.rs`), while graph-structured recall informs `CL12` and `WT12` (wikilink tree navigation).
+- **Agent Harnesses & Multimodal Bottlenecks:** Freehand (`arXiv:2612.02442`) [6] motivates adaptive `CrutchScaffold` vs. `FreehandAutonomy` switching, and Gestalt Interplay (`arXiv:2610.00576`) [7] informs structured visual/symbolic composition (`GS12`).
+- **Unikernels, Self-Hosting VMs & WASM Sandboxes:** Single-binary unikernels and minimal Forth/Lisp kernels minimize trusted computing bases. K12 applies this paradigm to neuro-symbolic tooling by constraining *every* organ to `<= 12,000 B` capsules verified by an internal conduit/contract graph (`AD12`).
+- **Source-Available Governance & AI Opt-Out:** W3C TDMRep (`TDM-Reservation: 1`) and EU DSM Directive Art. 4 enable machine-readable text-and-data-mining reservations across HTTP headers, `/ai.txt`, and `/.well-known/tdmrep.json`, paired with PolyForm Noncommercial 1.0.0 and Elastic License 2.0 principles.
+
+---
+
+## 3. Phase I — Pure-Rust Sovereign Substrate (`rust_kathara`, Dec 5–21, 2026)
+
+Phase I lives in `rust_kathara` (`220` Pure-Rust source files, `143,779` LOC) and proved out every major systems layer in zero-dependency Rust.
+
+### 3.1 Dual-Tier State: `KT12` (`<= 12 KB`) and `CL12` (`CZ12`)
+Active routing state, policies, and hot pointers are capped inside `TrafficModel12KB` (`KT12`, `8,047 B <= 12,288 B`). Overflow projections spill automatically into `ColdRecallGrid` (`CL12`), an append-only store protected by double-SHA-256 (`sha256d`) roots and a companion `<store_path>.idx` index reloaded at boot. Payloads in `128..=65,536 B` compress transparently via `CZ12` with zero-expansion fallback.
+
+### 3.2 Frontier-Math Primitives (`FM12`)
+`frontier_math_grid.rs` implements eight Pure-Rust primitives (`8/8` passing), centered on Gated DeltaNet associative memory:
+
+$$S_t = \alpha_t S_{t-1}\left(I - \beta_t k_t k_t^\top\right) + \beta_t v_t k_t^\top$$
+
+alongside DAPO asymmetric clipping (`eps_low=0.20`, `eps_high=0.28`), 5-step Muon Newton-Schulz orthogonalization, Sinkhorn-Knopp Birkhoff projection (`mHC`), Titans gradient-norm surprise gating, MLA latent compression, loss-free MoE router balancing, and BitCos sparse ternary packing.
+
+### 3.3 Sovereign Edge & Cluster Control Plane
+- **`k12_edge_server`:** Terminates TLS SNI (`0.0.0.0:443` via `rustls`), HTTP (`127.0.0.1:8443/8445`), and post-quantum `KHTTP/12` (`127.0.0.1:8446`, `ML-LWE-Z12289 + ChaCha20-ARX + HMAC-SHA256`) inside a `4.6 MB` binary running at **`7,112 KB` (~7.0 MB) RSS**.
+- **Shamir Ed25519 Acceleration:** `cert_grid::ed25519_verify` applies Shamir simultaneous double-scalar multiplication (`EdPoint::double_scalarmult_base`) with dedicated projective doubling, reducing `512` generic point additions to `256` doublings plus `~192` additions (`3,648.2 µs` → `2,586.5 µs` on VPS, `10/10` RFC 8032 pass).
+- **`K3sControlPlaneGrid` & `OpenBaoPlaneGrid`:** Declarative namespaces, workloads, pods, service routes, ingress rules, certificate leases, and secret leasing, reconciled in `18.3 µs` (M1 Pro) / `149.5 µs` (VPS).
+
+### 3.4 Storage, Version Control, Social Feeds & Chess
+- **`FolderGrid` (`VFS12`) & `GitGrid` (`GIT12`):** SHA-256 content-addressed virtual mounts and hash-chained commit trees (`git_blob:<sha256>`, `git_commit:<id>`) replacing `.git` packfiles and loose caches.
+- **`FeedGrid` (`FD12`):** Multi-mode (`Reddit`, `X`, `Ig`, `Tiktok`) sharded social platform (`1,024` shards) backed by `CL12` with `LayaGrid` moderation and `HhjGrid` (`887`) gating.
+- **`CH12` Chess Engine & `k12_evolve_hub`:** Multi-teacher neural/NNUE-inspired chess engine calibrated at **`2895` Elo** (`83.3%` vs SF-1800, `66.7%` vs SF-2200, `33.3%` vs Lc0) and continuous autonomous critique/pain evolution loop (`CR12`, `PN12`).
+
+### 3.5 Lossless Sub-12 KB Web Sharding (`AT12` + `CM8` + `WG12`)
+To serve full modern SPAs without exceeding `12,288 B` per HTTP response (no gzip), Phase I introduced:
+- **`AT12` + Continuous `CM8` React Sharding:** Prunes unused Tailwind CSS, learns shared token patterns (`M12`), compresses boot/lazy/subpage bundles as continuous `CM8` streams sliced into `<= 12,288 B` `.na12` chunks, and decodes client-side via a tiny inline `dec_cm8` WASM module (`2,860 B`). Powers production https://www.beto.group/ (`267,576 B` raw → `88,275 B` across `9` shards, `2.64 bpc`).
+- **`WG12` Word-Graph Document Packing:** Tokenizes large JSON legal/FAQ/deck corpora (`247,918 B` raw) into shared/per-doc vocabularies + arithmetic-coded token streams (`100,310 B` across `10` shards, `3.24 bpc`, all `<= 12,288 B`).
+
+---
+
+## 4. Phase II — 100% Pure-Grid Runtime (`k12-pure`, Dec 22–26, 2026)
+
+Phase II eliminates build systems, scripts, and monolithic host binaries by refactoring the entire runtime into executable **`<= 12,000 B` S-expression capsules** orchestrated by a frozen microkernel.
+
+### 4.1 Stage-0 Microkernel, Browser WASM VM & MCP
+- **Host Kernel (`src/{main,vm,host}.rs`):** Strictly **`3,118` non-test LOC** (`main.rs`: `726` non-test LOC) using **`std`-only bare `rustc`**. Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python.
+- **Offline Browser VM (`k12_vm.wasm`):** **`274 KB` (`274,736 B`) `no_std` WebAssembly** runtime executing the identical `k12_cold.k12f` fabric inside browser `CacheStorage` with zero VPS requests after static download.
+- **MCP Interface (`MC12`):** `k12_pure --mcp k12_cold.k12f` exposes `k12_query`, `k12_evolve`, `k12_control`, `k12_distill`, `k12_code_search`, `k12_browser`, `k12_3d`, `k12_ranking`, `k12_telemetry`, and `k12_provenance` over stdio JSON-RPC.
+
+### 4.2 The 12-Sphere Fabric, Mitosis & `K12F v2` Cold Store
+All **`99` executable grids** map across all **`12/12` Kathara spheres** (`D1`–`D12`), linked by declared conduits verified by **`AD12`** (`broken_conduits: []`, `orphan_grids: []`, `undeclared_calls: []`, `wt12_synced: true`, `xj12_synced: true`). Whenever a grid approaches `12,000 B`, **mitosis** splits responsibilities into cohesive sibling grids (e.g., `RS12` → `RS12_CHK` + `RS12_B`, `WB12` → `WB12_B` + `WB12_C`, `PW12` → `PW12_UI` + `PW12_WASM`, `BD12_GATE` → `BD12_GATE_B`, `LD12` → `LD12_LEGAL` + `LD12_PAPER`, `HHJ12` → `HHJ12_W`). At `v0.6.2`, `max_capsule_bytes <= 11,859 B` and `near_cap_count = 0`.
+
+**`K12F v2`** stores all `98` capsules plus `CL12` knowledge in a single **`2.39 MB`** file using two-level dictionary deduplication:
+- **Source lexicon:** `693,619 B` raw (`825,841 B` interned across `381,985` refs) → `61,871 B` unique (**`44.4x` dedup ratio**).
+- **Word lexicon:** `11,760,073 B` raw (`4,571,120 B` interned across `2,236,293` refs) → `98,534 B` unique (**`220.5x` dedup ratio**).
+- **`--pack-public`:** Produces sanitized redistributable cold stores stripping secret/token/key fields while disabling lease enforcement on the exported copy.
+- **`refresh_if_stale()`:** Atomic `mv` updates to `k12_cold.k12f` trigger automatic in-process reload with **`0s` downtime**.
+
+### 4.3 Pure-Grid Rust Compiler (`RS12`, `RS12_CHK`, `RS12_B`)
+Without invoking `rustc`, the pure-grid compiler parses Rust-subset functions, performs ownership/immutability/borrow checking (`RS12_CHK`), supports `while` loops, linear memory (`mem_load`/`mem_store`), and bitwise operators (`&`, `|`, `^`, `<<`, `>>`), and emits verified binaries for **`wasm32`**, **`aarch64`**, **`rv32i`**, and **`k12` capsules**. Generated `wasm32` modules execute directly in Node/browser WASM (verified: `fib(10) = 55`, `mem_sum(5) = 15`, `pick(6, 5) = 37`, `pick(2, 3) = 5`).
+
+### 4.4 `LM12`, Installable Cartridges (`CT12`) & Blind Receipts (`LB12`)
+- **`LM12` On-Device Generator:** Compact grounded word-transition generator (`186` docs, `2,490` vocab, `4,005` transitions, `zero_vps: true`) tuned for deterministic local recall with explicit out-of-domain abstention.
+- **`CT12` Cartridge Manager:** Validates capsule byte cap (`<= 12,000 B`), sphere declaration, self-tests, protected core IDs, and forbidden tokens before atomic installation into the cold store or browser `CacheStorage`.
+- **`LB12` Blind Evaluation:** Five held-out suites (`math_blind`, `rs12_blind`, `nn12_blind`, `lm12_blind`, `sec_blind`) run with `CL12` scoring disabled, evolution writes blocked, and network egress blocked, emitting SHA-256 verifiable `BlindEvalReceipt` JSON (`15/15 = 100%`, `leakage_blocked: 0`).
+
+### 4.5 Provenance (`PV12`) & Adaptive Non-Banning Defense (`HHJ12` + `HHJ12_W`)
+- **`PV12` Multi-Layer Provenance:** Binds a `64`-char fabric DNA SHA-256 root, a **`60/60`-bit blind `NN12` weight-parity watermark** distributed across `5` parameter spots (`embed-nn12-watermark` / `verify-nn12-blind`), and overt/covert behavioral probes for lineage verification.
+- **`HHJ12` + `HHJ12_W` Adaptive Defense:** Never permanently bans actors. Instead, anomalous probes (e.g., `/wp-login.php`, `/.env`, prompt-injection signatures) trigger trust-score reflection, decoy `/.env` honeytokens with unique canary IDs, Fibonacci-indexed adaptive tarpit pages, and a constructive recovery path: completing bounded verifiable micro-work via `/api/hhj/challenge` → `/api/hhj/submit` across `4` sector campaigns restores full trust.
+
+### 4.6 Zero-Python Grid-Driven Release Gate (`BD12` + `BD12_GATE` + `BD12_GATE_B`)
+`k12_pure --run BD12 verify-release` emits and executes a complete release gate checking: (0) zero Cargo / `lib.rs` / `.sh` / Python / mobile src; (1) `--verify-all` (`453/453` + `453/453` reloaded); (2) headroom (`near_cap_count: 0`) & `AD12` graph integrity; (3) `BM12` regression suite (`87/87`); (4) `SG12` lease safety & `--pack-public` sanitization; (5) `PL12`/`MN12`/`WA12`/`SY12_B`/`SP12`; (6) stdio MCP JSON-RPC (`4/4`); (7) offline Node WASM execution (`99` grids + live `RS12_B` WASM instantiation); and (7b) `LB12`, `CT12`, `LM12`, `HHJ12_W`, `RS12` loops+memory, and clean public web routes.
+
+---
+
+## 5. Experimental Evaluation
+
+### 5.1 Test Environments
+- **Workstation:** Apple M1 Pro, 16 GiB RAM, macOS `15.5`, `rustc 1.94.0`.
+- **Production Edge VPS:** 4-vCPU AMD EPYC (IBPB), `7,941 MiB` RAM, Linux `6.8.0-151-generic`.
+- **Cloud GPU (Phase I offline RLVR/NNUE):** NVIDIA Tesla T4 (`sm_75`).
+
+### 5.2 Phase I Results (`rust_kathara`)
+
+| Subsystem / Benchmark | Metric | Result | Notes |
+|---|---|---|---|
+| `k12_edge_server` (VPS) | Resident Memory (RSS) | **`7,112 KB` (~7.0 MB)** | `:443` TLS SNI + `:8443/:8445/:8446` |
+| Ed25519 Verify (VPS) | Baseline → Shamir | **`3,648.2 µs` → `2,586.5 µs`** | RFC 8032 `10/10` (`~29%` faster) |
+| Ed25519 Verify (M1 Pro) | Throughput | **`1,051.9 ops/s`** | Live `REALWORLD_BENCH` |
+| `K3sControlPlaneGrid` | Bootstrap + Reconcile | **`18.3 µs`** (M1) / **`149.5 µs`** (VPS) | `7/7` pods, `5` namespaces |
+| Concurrent Ingress | 8-Thread Throughput | **`5,610,098 req/s`** (M1) / **`221,720 req/s`** (VPS) | In-process `resolve_ingress` |
+| `FeedGrid` (`FD12`) | 1M-Post Shard Routing | **`1,938,748 ops/s`** | `1,024` shards, in-memory key routing |
+| `BlobGrid` (`BL12`) | `1 GiB` Stream + Needle | **`2,702.0 ms`** (`0.37 GB/s`) | `O(1)` RAM, loss `0.0198 → 0.0000` |
+| `CH12` Chess Engine | Calibrated Elo Floor | **`2895` Elo** | `83.3%` SF-1800, `66.7%` SF-2200, `33.3%` Lc0 |
+| `VFS12`/`GIT12` Consolidation | Local Disk Footprint | **`9.9 GB` → `1.8 GB`** (`-81.8%`) | `k12-ple-harness`: `2.6 GB` → `409 MB` |
+| `AT12` + `CM8` (`www.beto.group`) | React Bundle Sharding | **`267,576 B` → `88,275 B`** (`2.64 bpc`) | `9` shards, all `<= 12,288 B` |
+| `WG12` (`www.beto.group`) | Legal/FAQ/Deck Corpus | **`247,918 B` → `100,310 B`** (`3.24 bpc`) | `10` shards, all `<= 12,288 B` |
+
+### 5.3 Phase II Results (`k12-pure v0.6.2`)
+
+| Subsystem / Metric | Result | Verification |
+|---|---|---|
+| Stage-0 Host Kernel | **`3,118` non-test LOC** (`main.rs`: `726`) | Bare `rustc`, `0` Cargo / `lib.rs` / `.sh` / Python |
+| Executable Grid Capsules | **`99` grids across `12/12` spheres** | Max `11,859 B`, `near_cap_count: 0` |
+| `K12F v2` Cold Store | **`2.39 MB`** single file | Word dedup **`220.5x`**, source dedup **`44.4x`** |
+| Browser VM (`k12_vm.wasm`) | **`274,736 B` (`274 KB`)** | `no_std`, offline `CacheStorage`, `0` deps |
+| Canonical Unit + Reload Tests | **`453/453` + `453/453`** (`0` failed) | `BD12 verify-release` Step 1 |
+| `AD12` Graph Integrity | **`ok: true`** (`0` broken/orphans/undeclared) | `wt12_synced=true`, `xj12_synced=true` |
+| `BM12` Regression Suite | **`87/87 (100%)`** | `BD12 verify-release` Step 3 |
+| `LB12` Blind Eval (`5` suites) | **`15/15 (100%)`, `leakage_blocked: 0`** | SHA-256 `BlindEvalReceipt` |
+| `PV12` Blind Watermark | **`60/60` bits (`5/5` spots)** | Re-verified post-edit |
+| `RS12_B` Rust → `wasm32` | **`fib(10)=55`, `mem_sum(5)=15`, `pick(6,5)=37`** | Executed in Node WASM |
+| Public Web Pages (`k12.beto.group`) | **`<= 12,288 B` per origin response** | `/`, `/paper`, `/app/`, `/terms` |
+
+---
+
+## 6. Honest Scope, Limitations & Roadmap
+
+1. **Public Web Chat UI Deferred:** Conversational chat UI is intentionally withheld from https://k12.beto.group/ and `/app/` until generation quality, safety, and grounding are thoroughly tested end-to-end. The initial public release focuses on the **website, architecture paper, GitHub repository, CLI, stdio MCP, and non-chat WASM sandbox (`Cartridges`, `Bench`, `Docs`, `Inspect`)**.
+2. **`LM12` Is Not a Frontier LLM:** `LM12` is a compact (`186`-doc, `2,490`-vocab) deterministic word-transition generator built for zero-VPS recall and clean abstention — not a replacement for frontier general-purpose language models.
+3. **Mobile Apps Deferred:** Zero-Gradle Android APK (`PureRustDexBuilder`) and unsigned iOS IPA pipelines were explored in Phase I/early prototypes, but **no APK or IPA artifacts ship in the initial `v0.6.x` public release**.
+4. **Benchmark Validity:** `LB12` (`15/15`) and Phase I `lb12_blind` (`90.0%` on a `10–25` question GSM8K subset) are compact held-out verification suites rather than full-scale external leaderboards (e.g., full 1,319-question GSM8K). `FD12`'s `1.94M ops/s` measures in-memory shard key routing, not sustained disk/HTTP write throughput. `ByteNet` online byte prediction (`3.54 bpb`) trails offline compressors like `zstd`/`CMIX`.
+5. **Auxiliary VPS Services:** Four non-edge helper services remain alongside `k12_edge_server` (`container-openbao-vps`, `hermes-gateway`, `container-hermes-os-gateway`, `antigravity-provider`). `k12.beto.group` runs completely independently on `k12_pure --serve 8092`.
+
+---
+
+## 7. Conclusion
+
+Across 22 days of engineering (Dec 5–26, 2026), K12 Gridware progressed from a single-binary Pure-Rust sovereign edge and storage substrate (**Phase I**, `143,779` LOC, `~7.0 MB` RSS, `-81.8%` disk consolidation) into a **100% Pure-Grid neuro-symbolic runtime** (**Phase II**, `3,118` non-test LOC host kernel, `99` executable `<= 12,000 B` capsules in one `2.39 MB` `K12F v2` cold store, `274 KB` offline browser WASM VM, pure-grid Rust-to-WASM compilation, blind SHA-256 eval receipts, `60/60` weight-parity watermarking, and adaptive non-banning defense). Every design choice favors transparency, small auditable units, honest scope boundaries, and local-first sovereignty.
+
+---
+
+## References
+
+[1] Yang et al., *Gated Delta Networks: Improving Mamba2 with Delta Rule*, 2024.  
+[2] Behrouz et al., *Titans: Learning to Memorize at Test Time*, 2024.  
+[3] Jordan et al., *Muon: An Optimizer for Hidden Layers in Neural Networks*, 2024.  
+[4] Yu et al., *DAPO: An Open-Source LLM Reinforcement Learning System*, 2025.  
+[5] DeepSeek-AI, *Manifold-Constrained Hyper-Connections (mHC)*, 2025.  
+[6] *Freehand: The Bitter Lesson Comes to Agent Harnesses*, `arXiv:2612.02442`, 2026.  
+[7] *Gestalt Interplay Pyramid*, `arXiv:2610.00576`, 2026.  
+[8] Josefsson & Liusvaara, *Edwards-Curve Digital Security Algorithm (EdDSA)*, RFC 8032, 2017.  
+[9] Kociemba, *Two-Phase Algorithm for Rubik's Cube*, 1992.  
+[10] Ma et al., *The Era of 1-bit LLMs: BitNet b1.58*, 2024.
+
+---
+
+## Appendix A: Chronological Engineering Ledger (Dec 5–26, 2026)
+
+- **Dec 5–9 (`rust_kathara` Core):** Pure-Rust GGUF/Metal kernels (`Q4_K`/`Q6_K`/`Q8_0`/`BF16`), Laya System-1 + `2 MB` Grid, `OpenBaoPlaneGrid`, `PolyglotVmGrid`, `GridModule`/`GridAutoBus`, `4,965 B` `KT12` milestone.
+- **Dec 10–14 (`Storage & Media`):** `GridObject`, `BlobGrid` (`1 GiB` streaming), `SGF12`, `ES12`, `SVG12`, `CAD3D12`, `CZ12` compression, `ByteNetGrid`.
+- **Dec 15–18 (`Verification & Graph Recall`):** SADL anti-collapse, `ParityGate`, `AgentSpeedupBench` (`282.1x`), `92`-module `MetaGrid`, `WT12` 5-mode graph recall, `LB12` blind receipts, Kociemba `RB12`, `CH12` multi-teacher, `HZ12`, `UG12`.
+- **Dec 19–20 (`Evolution & Packaging`):** `CH12` `2895` Elo floor, `CR12`, `Rattle/AnTT` contracts (`AE12`), `K12T` cartridges, zero-Gradle `PureRustDexBuilder` prototype, autonomous `RD12`/`BG12`.
+- **Dec 21 (`Sovereign Edge & Consolidation`):** `k12_edge_server` TLS/SNI/`KHTTP/12`, `K3sControlPlaneGrid`, Shamir Ed25519, `VFS12` + `GIT12` (`9.9 GB` → `1.8 GB`), `FD12` sharded social platform, persistent `CL12` `.idx`.
+- **Dec 22–23 (`Sub-12 KB Web & Pure-Grid Pivot`):** `AT12` + continuous `CM8` + `WG12` lossless sharding shipped to https://www.beto.group/ (`<= 12,288 B` per HTTP response); Pure-Grid `k12-pure` bootstrap with zero Cargo, zero `lib.rs`, zero `.sh`, zero Python; `K12F v2` cold store and `274 KB` `no_std` `k12_vm.wasm`.
+- **Dec 24–25 (`Compiler, Provenance, Defense & Initial Public Release`):** `RS12` → `RS12_CHK` + `RS12_B` (borrow check, `while` loops, linear memory, bitwise ops → `wasm32`), `LM12` grounded generator, `CT12` cartridges, `LB12` 5-suite blind eval (`15/15`), `PV12` `60/60` blind weight-parity watermark, `HHJ12` + `HHJ12_W` non-banning adaptive defense + sector micro-work handshake, `k12.beto.group` cut over to 100% Pure-Grid `:8092`, public `k12-pure v0.6.0` released on GitHub (no APK/IPA).
+- **Dec 26 (`Cross-Platform Legal Unification & Portal Refinement — v0.6.1 / v0.6.2`):** Unified **Terms v8** across `www.beto.group`, `k12.beto.group`, `os.beto.group`, `agent.beto.group`, and `github.com/beto-group/k12-pure` (`LICENSE.md`), separating `BETO.888` MIT Core Releases from K12 Gridware (`PolyForm-NC-1.0.0` + `ELv2` + `W3C TDMRep`, New Mexico governing law, prospective/patent-defense termination + statutory carve-outs, conspicuous ALL-CAPS disclaimer & liability cap); simplified `k12.beto.group` to a minimal mobile-first BETO.GROUP-styled portal with chat UI withheld until fully tested; published this unified Paper v2.0 (`PAPER.md` / `/paper`).
+
+---
+
+## Appendix B: Unified Licensing & Terms v8
+
+1. **Two-Track License Model:** `BETO.888` Core Releases remain perpetually licensed under the **MIT License** (https://www.beto.group/tos). **K12 Gridware** (`k12-pure`, `rust_kathara`, `K12F v2` cold stores, `k12_vm.wasm`, and `k12.beto.group` / `os.beto.group` / `agent.beto.group`) is governed by the **BETO GROUP LLC K12 Gridware License (Terms v8)** (https://k12.beto.group/terms and `LICENSE.md`).
+2. **Individuals vs. Commercial & Government Entities:** Individual natural persons acting strictly for noncommercial personal, educational, or research purposes may run, study, modify, and share K12 Gridware free of charge with license and `PV12` provenance notices intact. Companies, LLCs, AI labs, contractors, and all governments, state agencies, sovereign entities, and public-sector or defense entities require a signed commercial/government license from `legal@beto.group`.
+3. **W3C TDMRep & LLM Integration:** Permitted users may connect local or external LLMs *with* K12 Gridware for authorized workflows. Unlicensed scraping, bulk dataset harvesting, or distilling BETO GROUP LLC / K12 properties to train external commercial AI models is expressly opted out (`TDM-Reservation: 1`, `X-Robots-Tag: noai, noimageai`, `/ai.txt`, `/.well-known/tdmrep.json`).
+4. **Termination, Disclaimers & Jurisdiction:** Noncommercial rights terminate prospectively upon material breach of scope, provenance/notice stripping, deceptive misrepresentation of K12's `<= 12 KB` architecture as a frontier GPAI model, or patent infringement claims (defensive patent termination), with explicit carve-out for lawful fair use, good-faith security research, truthful comparative analysis, and non-waivable statutory rights. Provided **"AS IS"** without warranty; aggregate liability capped at the greater of USD \$111.11 or prior 12 months' fees paid. Governed by New Mexico & US federal law (Santa Fe, NM venue, subject to mandatory local consumer law). Entity: **BETO GROUP LLC, 1209 Mountain Road Pl NE, Albuquerque, NM 87110, United States**. Privacy Policy: https://www.beto.group/privacy.
