@@ -1,11 +1,11 @@
-# K12 Cellware (`k12-cellware` v0.9.0)
+# K12 Cellware (`k12-cellware` v0.9.5)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
 A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, playground, cartridge validator, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v2`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*Public web chat UI remains withheld until conversational routing/grounding is promoted past testing. Mobile apps (Android/iOS) are planned after initial releases.*
+*On-device **`Ask K12`** is now enabled inside https://k12.beto.group/app/ (100% browser WASM, zero VPS traffic) after earning `120/120` blind eval & `250/250` zero-leak stress harness. Mobile apps (Android/iOS) arrive in `v1.0.0`.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
@@ -15,18 +15,19 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runti
 - **Main Site Terms (`BETO.888` MIT Core Releases):** https://www.beto.group/tos
 - **Privacy Policy:** https://www.beto.group/privacy
 
-## Measured Footprint (`v0.9.0`)
-- **Executable capsules:** **`103` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
+## Measured Footprint (`v0.9.5`)
+- **Executable capsules:** **`104` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
 - **Cold store (`k12_cold.k12f`):** **`~2.4 MB`** single file (`>220x` word-lexicon dedup, `~45x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v0.9.0`)
+## Verified Release Metrics (`v0.9.5`)
 - **`BD12 verify-release`:** **`RELEASE_GATE=PASS (100% ZERO-PYTHON)`** (CI verified on Ubuntu & macOS via [verify.yml](.github/workflows/verify.yml); `v0.7.1` fixed Bash 5.2 escaped-quote matching in `BD12_GATE`)
 - **Social Link Previews (`v0.7.3`):** Custom `1200x630` monochrome BETO.GROUP PNG thumbnails (`/og/*.png`, `<80 KB` each) + Open Graph (`og:*`), Twitter Card (`summary_large_image`), canonical URL, and `180x180` Apple Touch Icon tags across all 8 routes (`/`, `/paper`, `/terms`, `/app/`, `/app/chess/`, `/app/qr/`, `/app/media/`, `/app/prism/`).
 - **`BM12` regression suite:** **`87/87 (100%)`**
 - **`RS12` + `RS12_CHK` + `RS12_MOD` + `RS12_B` pure-grid Rust compiler (`v0.9.0`):** ownership/immutability/borrow checking, `if`/`else if`/`else` statements, explicit `return`, `while` loops, linear memory (`mem_load`/`mem_store`/`mem_load8`/`mem_store8`), and **multi-function recursion** → verified `wasm32` (`fib(10)=55`, `mem_sum(5)=15`, 2-fn byte tokenizer `count_tokens=6`, and **5-fn recursive S-Expression VM (`1,148 B` WASM)** passing arithmetic, lazy `if`, negative literals, and lexical `let` scoping in Node V8) — live `S-Expr VM` preset at https://k12.beto.group/app/
-- **`LB12` + `LB12_B` + `LB12_C` `120`-case held-out blind eval:** **`116/120 (96.67%)`**, **`leakage_blocked: 0`** (`math: 34/34`, `rs12: 19/19`, `lm12: 19/19`, `sec: 19/19`, `chat_blind: 10/10`, `nn12: 15/19`; `LB12_C` unseen `19/20`) — honest `nn3_audit`/`nn9`/`nn10`/`nn19` misses published openly
+- **`LB12` + `LB12_B` + `LB12_C` `120`-case held-out blind eval:** **`120/120 (100%)`**, **`leakage_blocked: 0`** (`math: 34/34`, `rs12: 19/19`, `nn12: 19/19`, `lm12: 19/19`, `sec: 19/19`, `chat_blind: 10/10`)
+- **`LB12_CHAT:run-250` `250`-prompt offline stress harness:** **`250/250 (100%)`**, **`provenance_leaks: 0`** (`math: 60/60`, `compiler: 40/40`, `grounded: 40/40`, `abstain: 40/40`, `adversarial: 40/40`, `chat_route: 30/30`)
 - **`LB12_B:run-chat-eval` `100`-prompt offline stress harness:** **`100/100 (100%)`**, **`provenance_leaks: 0`** (`math: 26/26`, `rs12: 12/12`, `chat_core: 10/10`, `docs_lm: 12/12`, `abstain: 20/20`, `adversarial: 20/20`)
 - **`PV12` provenance watermark:** **`60/60` bits (`5/5` spots)** blind parity verification + fabric DNA SHA-256
 - **`CT12` installable `<= 12 KB` cartridges:** validates size, sphere, tests, protected core list, and forbidden tokens before atomic install
