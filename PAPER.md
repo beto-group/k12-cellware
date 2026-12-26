@@ -239,3 +239,9 @@ In `v1.2.0`, the remaining three static Caddy `:8093` sub-apps (`/app/qr/`, `/ap
 - **`QR12_UI` (`4,892 B`):** replaces `9.3 MB` of static `/app/qr/` assets with a deterministic `25×25` Visual DNA & SVG matrix studio driven live by `PV12:fabric-dna` at `/app/qr/` (safe `createElementNS`, zero `innerHTML`).
 - **`VD12_UI` (`4,582 B`):** replaces the `48 KB` static `/app/media/` bundle with a procedural canvas + WebAudio harmonic synthesizer driven by `<= 12 KB` `.vd12.json` cartridges at `/app/media/`.
 - **VPS Ingress:** `cloudflared` now routes **100% of `/`, `/app/`, `/app/chess/`, `/app/qr/`, `/app/media/`, `/app/prism/`, `/paper`, `/terms`, and `/api/*`** directly to `k12_pure :8092` (leaving only static `/og/*.png` social thumbnails on `:8093`).
+
+## Appendix J: `v1.3.0` Pure-Grid Zero-Bash Verifier (`BD12_PURE`) & Declarative UI Engine (`UI12`)
+
+In `v1.3.0`, embedded shell scripts and hand-coded UI markup inside cells were further collapsed into pure S-expressions:
+- **`BD12_PURE` (`3,521 B`, Sphere 3):** a **100% zero-bash, zero-subprocess pure-Lisp verifier** (`BD12:verify-pure`) executing 16 end-to-end invariant checks directly inside the K12 VM (`AD12` audit-all & audit-network, `MT12` headroom, `BM12` `87/87`, `PV12` `60/60`, `LB12` `120/120`, `LB12_CHAT` `250/250`, `CH12_ENG`/`PR12_ENG` WASM, `CT12` gallery `4/4`, `LM12` grounding/abstention, `SG12` pipe-shell block, `BR12_NET` SSRF, all 4 cold-store sub-apps, `UI12`, and branding/no-mobile checks) — returning `16/16` (`zero_bash: true`).
+- **`UI12` (`3,407 B`, Sphere 11):** defines the `/app/` portal tabs and all 6 showcase cards as pure S-expression maps (`UI12:portal-spec`, zero HTML tags in spec) compiled to monochrome HTML via `UI12:render-tabs` and `UI12:render-cards`, shrinking `PW12_UI` by `2.1 KB` (`10,699 B` → `8,554 B`) while preserving `<= 10,400 B` rendered HTML and zero `innerHTML`.
