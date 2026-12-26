@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v1.3.0)
+# K12 Cellware (`k12-cellware` v1.4.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -15,13 +15,13 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runti
 - **Main Site Terms (`BETO.888` MIT Core Releases):** https://www.beto.group/tos
 - **Privacy Policy:** https://www.beto.group/privacy
 
-## Measured Footprint (`v1.3.0`)
-- **Executable capsules:** **`112` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
+## Measured Footprint (`v1.4.0`)
+- **Executable capsules:** **`113` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
 - **Cold store (`k12_cold.k12f`):** **`~2.4 MB`** single file (`>220x` word-lexicon dedup, `~45x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v1.3.0`)
+## Verified Release Metrics (`v1.4.0`)
 - **`BD12 verify-release`:** **`RELEASE_GATE=PASS (100% ZERO-PYTHON)`** (CI verified on Ubuntu & macOS via [verify.yml](.github/workflows/verify.yml); `v0.7.1` fixed Bash 5.2 escaped-quote matching in `BD12_GATE`)
 - **Social Link Previews (`v0.7.3`):** Custom `1200x630` monochrome BETO.GROUP PNG thumbnails (`/og/*.png`, `<80 KB` each) + Open Graph (`og:*`), Twitter Card (`summary_large_image`), canonical URL, and `180x180` Apple Touch Icon tags across all 8 routes (`/`, `/paper`, `/terms`, `/app/`, `/app/chess/`, `/app/qr/`, `/app/media/`, `/app/prism/`).
 - **`BM12` regression suite:** **`87/87 (100%)`**
@@ -30,7 +30,8 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runti
 - **`LB12_CHAT:run-250` `250`-prompt offline stress harness:** **`250/250 (100%)`**, **`provenance_leaks: 0`** (`math: 60/60`, `compiler: 40/40`, `grounded: 40/40`, `abstain: 40/40`, `adversarial: 40/40`, `chat_route: 30/30`)
 - **`LB12_B:run-chat-eval` `100`-prompt offline stress harness:** **`100/100 (100%)`**, **`provenance_leaks: 0`** (`math: 26/26`, `rs12: 12/12`, `chat_core: 10/10`, `docs_lm: 12/12`, `abstain: 20/20`, `adversarial: 20/20`)
 - **`PV12` provenance watermark:** **`60/60` bits (`5/5` spots)** blind parity verification + fabric DNA SHA-256
-- **Pure-Grid Verifier & Declarative UI (`v1.3.0`, `BD12_PURE` + `UI12`):** `BD12:verify-pure` runs **`16/16` system invariant checks (`zero_bash: true`)** purely in S-expressions; `UI12` (`3,407 B`) stores `/app/` tabs & cards as declarative S-expression data compiled into HTML (`PW12_UI` reduced from `10.7 KB` to `8.5 KB`)
+- **Stage-1 Self-Hosting Cell VM (`v1.4.0`, `VM12`):** 12-function K12 `(grid ...)` runtime compiled **purely inside `RS12_MOD` → `2,563 B` `wasm32`** (zero `rustc`) that parses multi-fn K12 cells (`load_grid == 3`), evaluates recursive `fib(10) == 55` and cross-fn `combo(6, 7) == 49`, and runs `(test ...)` assertions (`2/2`) inside Node V8 & browser WASM (`Stage-1 Cell VM` button in https://k12.beto.group/app/)
+- **Pure-Grid Verifier & Declarative UI (`v1.3.0`, `BD12_PURE` + `UI12`):** `BD12:verify-pure` runs **`17/17` system invariant checks (`zero_bash: true`)** purely in S-expressions; `UI12` (`3,407 B`) stores `/app/` tabs & cards as declarative S-expression data compiled into HTML (`PW12_UI` reduced from `10.7 KB` to `8.5 KB`)
 - **100% Cold-Store Sub-Apps (`v1.2.0`, static app sidecar retired):** `/app/chess/` (`CH12_ENG` `3,522 B` WASM + `CH12_UI`), `/app/prism/` (`PR12_ENG` **`617 B` WASM** compiled by `RS12_MOD` + `PR12_UI`, replacing `783 KB` static WASM), `/app/qr/` (`QR12_UI` `4,892 B`, replacing `9.3 MB` static assets), and `/app/media/` (`VD12_UI` `4,582 B`) are all served directly from `k12_cold.k12f` (`<= 12,288 B` each, zero external static app files)
 - **Pure-Grid Playable Chess (`v1.1.0`, `CH12_ENG` + `CH12_UI`):** 19-function chess engine & recursive alpha-beta AI compiled purely by `RS12_MOD` to **`3,522 B` `wasm32`** (zero `rustc`, zero `chess.min.js`) and served directly from `k12_cold.k12f` at https://k12.beto.group/app/chess/ (`20` opening moves + tactical hanging-queen capture verified in Node V8)
 - **`CT12` Open Cell Marketplace (`v1.0.0`):** curated 4-cell starter gallery (`MY12`, `UNIT12`, `STAT12`, `TAG12`) exposed via `GET /api/cartridge/gallery` and playable in https://k12.beto.group/app/ (`Cells (CT12)` tab) with offline validation, `CacheStorage` install, `.k12c.json` SHA-256 export, and reset.
