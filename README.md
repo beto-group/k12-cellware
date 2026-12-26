@@ -1,11 +1,11 @@
-# K12 Cellware (`k12-cellware` v2.8.0)
+# K12 Cellware (`k12-cellware` v2.9.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
-A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, sparse transcoder, quant desk, multi-node mesh, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one LZ4-compressed deduplicated binary cold store (`k12_cold.k12f`, **`K12F v5`**, `1.44 MB`).
+A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, sparse transcoder, quant desk, multi-node mesh, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one LZ4-compressed deduplicated binary cold store (`k12_cold.k12f`, **`K12F v5`**, `1.45 MB`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4`) → `v2.4.0` (`KV12` + `FP12` + `HQ12` + `XS12`) → `v2.5.0` (`RS12_SIMD` + `TF12_WGPU` + `TR12_ALPHA` + Browser WASM Lab) → `v2.6.0` (`K12F v5` LZ4 + `TF12-v5` `10.23M` + Live WebGPU + `CH12` `simd_screlu16` + `MS12`) → `v2.7.0` (`SA12` Sparse Transcoder + Live `TF12-v5`) → **`v2.8.0` (`BG12` PBWM Gated Working Memory `125×` Unseen Composition + `SL12` Hippocampal Sleep-Replay & Autonomous Night-Cycle Self-Evolve Timer)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
+*Roadmap shipped for public release: `v2.0.0` (`K12F v3`) → `v2.1.0` (`TF12-v3` + `/app/3d/`) → `v2.2.0` (`10.4x` `Arc` CoW VM + `K12F v4`) → `v2.3.0` (`S3D12_WGPU` + `TF12-v4`) → `v2.4.0` (`KV12` + `FP12` + `HQ12` + `XS12`) → `v2.5.0` (`RS12_SIMD` + `TF12_WGPU` + `TR12_ALPHA` + Browser WASM Lab) → `v2.6.0` (`K12F v5` LZ4 + `TF12-v5` `10.23M` + Live WebGPU + `CH12` `simd_screlu16` + `MS12`) → `v2.7.0` (`SA12` Sparse Transcoder + Live `TF12-v5`) → `v2.8.0` (`BG12` PBWM Gated Working Memory + `SL12` Hippocampal Sleep-Replay) → **`v2.9.0` (`BG12` Wake→Sleep VQ-32 Discrete Attractor `89.13%` Mean / `94.92%` Peak Unseen Composition + `SL12` Live Signal Auto-Ingestion + Fail-Closed Rollback-Guarded VPS Night-Cycle + Green Release CI)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
@@ -27,14 +27,24 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v2.8.0`)
-- **Executable capsules:** **`167` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`, `547 × 2 = 1,094` tests PASS, `BD12_PURE 55/55`)
+## Measured Footprint (`v2.9.0`)
+- **Executable capsules:** **`167` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`, `547 × 2 = 1,094` tests PASS, `BD12_PURE 56/56`)
 - **Native `K12F v5` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`2.87 MB`)** for `TF12-v5` (`10.23M` BitNet-1.58 + `HQ12` `FWHT-4`)
-- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.45 MB` (`1,516,284 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (`>306.4x` word-lexicon dedup, **`52.8x`** source-lexicon dedup)
+- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.45 MB` (`1,517,750 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (`>305.9x` word-lexicon dedup, **`52.89x`** source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`306 KB`** (`no_std`, zero dependencies, supports `K12F v1–v5` LZ4, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,383` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v2.8.0`)
+## Verified Release Metrics (`v2.9.0`)
+- **Wake→Sleep VQ-32 Discrete Attractor PFC & Live Night-Cycle Ingestion (`v2.9.0` — `BG12` + `SL12` + `WB12_F`):**
+  - **5-Way Tesla T4 Empirical Proof (3 Seeds, `8×8 mod 32`, `25%` Strictly Unseen `(OP1, OP2)` Pairs, ZERO Intermediate `h` Supervision, ZERO Test Leakage):**
+    - *Dense MLP (1-pass):* `seen=100.0%`, **`unseen=11.39%`** (`[8.79, 10.74, 14.65]`), `purity_op1=19.18%`, `purity_h=4.68%`
+    - *`SA12` Sparse (1-pass):* `seen=100.0%`, **`unseen=5.40%`** (`[4.49, 7.23, 4.49]`), `purity_op1=46.85%`, `purity_h=11.45%`, **`task_a_retention=100.0%`**
+    - *`BG12` Discrete Attractor From Scratch (Gumbel/Softmax):* `seen=66.12%`, **`unseen=60.48%`** (`gen_gap=5.64%`), `32.0/32` slots, `attractor_h_purity=70.62%` (hit permutation swap barriers, confirming the bottleneck closes the gen gap!)
+    - *`SA12 + BG12` Continuous PFC (2-cycle Wake):* `seen=100.0%`, **`unseen=84.24%`** (`gen_gap=15.76%`), `purity_op1=57.1%`, `purity_h=21.59%`, **`task_a_retention=100.0%`**
+    - *`SA12 + BG12` Wake→Sleep VQ-32 Attractor (train-only k-means++ K=32 → VQ-ST finetune):* `seen=91.41%`, **`unseen=89.13%` (`[94.92, 91.80, 80.66]`, **`gen_gap=2.28%`**, `16.5×` `SA12` 1-pass, `7.8×` Dense 1-pass)**, **`32.0/32` slots**, **`attractor_h_purity=92.63%`** (seed 0 **`97.4%`**), **`task_a_retention=100.0%`**, **`task_b=90.36%`**. (Zero-shot post-sleep snap before Stage-3 finetune: `76.17%` unseen / `86.56%` `h`-purity.)
+  - **`SL12::ingest-live-signals` (`11,582 B`) + `POST /api/brain/ingest` (`WB12_F` `6,029 B`):** Auto-ingests real daily telemetry from `TR12_REGIME::ledger-view`, `PT12::list-pending`, and `BG12::status` (plus optional `record_episode` hook on `POST /api/sa12/crystallize`) before replay, pruning, consolidation, `AU12` self-evolution, `AD12` audit, and `XS12` 256-bit journal sealing.
+  - **Fail-Closed Rollback-Guarded VPS `k12-night-cycle.service`:** Atomically snapshots `k12_cold.k12f` → `.bak`, runs `{"persist":true,"include_trade":true,"ingest_live":true}`, verifies `--verify-all`, and automatically restores `.bak` + restarts `k12-pure.service` on any failure.
+  - **Green Cross-Platform CI (`release.yml`):** Linux `x86_64` + `linux-arm64` built & uploaded automatically on GitHub Actions (deprecated `macos-14` runner removed), paired with locally verified `k12-cellware-macos-arm64` + `.sha256` uploaded to the GitHub Release.
 - **Brain-Inspired PBWM Working Memory & Night-Cycle Sleep-Replay (`v2.8.0` — `BG12` + `SL12`):**
   - **`BG12` Basal-Ganglia Gated Working-Memory Loop (`4,143 B` cell → `706 B` freestanding `wasm32`, `/api/brain/bg12/wasm`, `/api/brain/status`):** 8-register PFC scratchpad + multi-cycle BG gating. Verified in Node V8: **`1,024/1,024 (100.0%)`** exact 2-step compositions + arbitrary 5-step unseen chains.
   - **3-Way Tesla T4 Empirical Proof (End-to-End, ZERO Intermediate `h` Supervision, `25%` Strictly Unseen `(OP1, OP2)` Pairs, 3 Seeds):**
