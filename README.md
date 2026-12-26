@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v1.9.2)
+# K12 Cellware (`k12-cellware` v1.9.3)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -25,13 +25,16 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.5 MB`) + one cold store (`~2.8 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v1.9.2`)
-- **Executable capsules:** **`146` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
-- **Cold store (`k12_cold.k12f`):** **`~3.53 MB`** single file (`>299x` word-lexicon dedup, `~26x` source-lexicon dedup)
+## Measured Footprint (`v1.9.3`)
+- **Executable capsules:** **`160` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,981 B`, `0` cells over `12,000 B`)
+- **Cold store (`k12_cold.k12f`):** **`~3.90 MB`** single file (`>297x` word-lexicon dedup, `~23x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v1.9.2`)
+## Verified Release Metrics (`v1.9.3`)
+- **Real Pure-Grid Transformer LLM in Hardware WASM `v128` SIMD (`v1.9.3`, `TF12_ENG` `8,531 B` + `TF12_W0..W10` + `RS12_MOD:simd_dot8` → `2,689 B` `wasm32`, zero `rustc`, zero `.rs` edits):** Added hardware 8-wide Int16×Int8 dot-product SIMD (`simd_dot8` → `v128.load` + `v128.load8x8_s` + `i32x4.dot_i16x8_s`) to `RS12_MOD` and compiled a **real 2-layer, `D=64`, 4-Head/2-KV-Head Grouped-Query Attention (GQA), RoPE, Pre-RMSNorm, SwiGLU, KV-Cached Transformer Decoder (`69,952` trained params, `76,416 B` Int8+Q14 weights)** purely inside K12! Trained on Apple Silicon Metal MPS on K12's grounded Q&A & tool-calling corpus (`<call TR12_VOL ...>`, `<call SG12_COMP ...>`, `<call CH12_ENG ...>`, `<call TR12_DESK ...>`): achieved **`6/6 (100%)` exact character-for-character greedy match** vs PyTorch FP32 (**logit cosine similarity `0.9954–0.9998`**) at **`18,878 tok/s`** in Node V8 WASM `v128` SIMD (`GET /api/tf12/status`, `/api/tf12/wasm`, `/api/tf12/weights`).
+- **Sealed Hold-Out & Pre-Registered Quant Governance (`v1.9.3`, `TR12_DESK` `8,746 B`, Sphere 12):** Enforces SHA-256 pre-registered pass criteria committed *before* runs (`POST /api/trade/desk-card`), separation of duties (`builder != verifier`, `author/builder != quant_judge` → `403`, `POST /api/trade/desk-stage`), one-shot sealed 80/20 hold-out evaluation with **permanent retirement on failure** (`POST /api/trade/desk-holdout`), paper-vs-backtest incubation drift reconciliation (`<= 25 bps`), and server-side `PUBLIC` vs lease-gated `PRIVATE` board redaction (`GET /api/trade/desk-board`).
+- **Developer/Agent Diagnostics, Static Preflight & Gate Hardening (`v1.9.3`, `DX12` `4,555 B` + `BD12_GATE` Step-4 hard-fail fix):** Adds `inspect-grid`, `search-fn`, `auto-sync`, `health-matrix`, and `preflight-source` catching `> 12 KB` caps, `(sort-by ... (lam ...))` silent-zero traps, `--pack-public` secret-key scrub hazards, and undeclared conduits before `--define` (`POST /api/dx/inspect`, `/api/dx/search`, `/api/dx/preflight`, `GET /api/dx/health`). Closed the Step-4 `--pack-public` silent-pass hole in `BD12_GATE` and expanded `BD12_PURE` to **`32/32`** (`zero_bash: true`).
 - **Runtime Security Hardening + Continuous SOC 2 / ISO 27001:2022 / GDPR Readiness (`v1.9.2`, `SG12` `8,562 B` + `SG12_COMP` `11,088 B` + `WB12` global headers + `WB12_D` routes):**
   - **Global OWASP HTTP Security Headers (`WB12`):** Every response now enforces `Content-Security-Policy` (`default-src 'self'`, `wasm-unsafe-eval`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`, and RFC 9116 **`/.well-known/security.txt`**.
   - **PII/Secret DLP, Input WAF & Tamper-Evident Audit Chain (`SG12`):** Added live PII & credential scanner/redactor (`POST /api/security/scan-pii`), OWASP path-traversal/SSRF/XSS/SQLi/prompt-injection firewall (`POST /api/security/inspect` → `403` on attacks), default-deny `require-lease`, and SHA-256 hash-chained tamper-evident audit logging (`GET /api/security/audit-log`).
