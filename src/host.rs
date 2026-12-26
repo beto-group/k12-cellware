@@ -107,11 +107,11 @@ pub fn handle_http_io_or_detach<R: Read, W: Write>(reader: &mut BufReader<R>, wr
     req.insert("method".into(), GridVal::Str(method.to_string()));
     req.insert("path".into(), GridVal::Str(path.to_string()));
     req.insert("query".into(), GridVal::Str(qs.to_string()));
-    req.insert("params".into(), GridVal::Map(params_map));
+    req.insert("params".into(), GridVal::map(params_map));
     req.insert("body".into(), GridVal::Str(body));
-    req.insert("headers".into(), GridVal::Map(headers_map));
+    req.insert("headers".into(), GridVal::map(headers_map));
     req.insert("transport".into(), GridVal::Str(transport.to_string()));
-    let (status, headers, resp_body) = match fab.call_grid("WB12", "handle-http", &[GridVal::Map(req)]) {
+    let (status, headers, resp_body) = match fab.call_grid("WB12", "handle-http", &[GridVal::map(req)]) {
         Ok(GridVal::Map(m)) => {
             if let Some(GridVal::Map(pp)) = m.get("pack_public") {
                 let bytes = fab.pack_fabric_public();
@@ -159,7 +159,7 @@ pub fn handle_http_io_or_detach<R: Read, W: Write>(reader: &mut BufReader<R>, wr
             if let Some(GridVal::Map(sp)) = m.get("stream_proxy") {
                 let is_media = !sp.get("check_ct_list").map(|v| v.as_bool()).unwrap_or(false)
                     && !sp.get("check_ads").map(|v| v.as_bool()).unwrap_or(false);
-                if detach_media && is_media { return (true, Some(sp.clone())); }
+                if detach_media && is_media { return (true, Some((**sp).clone())); }
                 handle_stream_proxy(sp, writer, Some(fab));
                 return (true, None);
             }
@@ -167,7 +167,7 @@ pub fn handle_http_io_or_detach<R: Read, W: Write>(reader: &mut BufReader<R>, wr
             let bd = m.get("body").map(|v| v.as_str_owned()).unwrap_or_default();
             let mut hs = Vec::new();
             if let Some(GridVal::Map(hm)) = m.get("headers") {
-                for (k, v) in hm { hs.push(format!("{k}: {}\r\n", v.as_str_owned())); }
+                for (k, v) in hm.iter() { hs.push(format!("{k}: {}\r\n", v.as_str_owned())); }
             }
             (st, hs.join(""), bd)
         }
@@ -192,7 +192,7 @@ fn host_http_fetch_err(url: &str, driver: &str, err: &str) -> GridVal {
     m.insert("url".into(), GridVal::Str(url.to_string()));
     m.insert("driver".into(), GridVal::Str(driver.to_string()));
     m.insert("error".into(), GridVal::Str(err.to_string()));
-    GridVal::Map(m)
+    GridVal::map(m)
 }
 
 fn extract_fetch_host(url: &str) -> Option<String> {
@@ -658,7 +658,7 @@ pub fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local:
         m.insert("driver".into(), GridVal::Str("native_mobile".into()));
         m.insert("bytes".into(), GridVal::Int(body.len() as i64));
         m.insert("body".into(), GridVal::Str(body));
-        return GridVal::Map(m);
+        return GridVal::map(m);
     }
     let plugin = std::env::var("K12_FETCH_PLUGIN").ok().filter(|s| !s.trim().is_empty());
     let (driver, out_res) = if let Some(cmd) = plugin {
@@ -725,7 +725,7 @@ pub fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local:
             m.insert("driver".into(), GridVal::Str(driver.to_string()));
             m.insert("bytes".into(), GridVal::Int(body.len() as i64));
             m.insert("body".into(), GridVal::Str(body));
-            GridVal::Map(m)
+            GridVal::map(m)
         }
     }
 }

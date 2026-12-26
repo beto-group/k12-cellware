@@ -2,6 +2,7 @@
 //! Builds cleanly on native platforms and `wasm32-unknown-unknown`.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 use std::path::PathBuf;
@@ -130,7 +131,14 @@ pub struct UnifiedLexicon {
 }
 
 impl UnifiedLexicon {
+    pub fn ensure_index(&mut self) {
+        if self.index.is_empty() && !self.words.is_empty() {
+            self.index.reserve(self.words.len());
+            for (i, w) in self.words.iter().enumerate() { self.index.insert(w.clone(), i as u32); }
+        }
+    }
     pub fn intern(&mut self, w: &str) -> u32 {
+        self.ensure_index();
         self.total_refs += 1;
         self.raw_bytes += w.len();
         if let Some(&id) = self.index.get(w) { return id; }
@@ -151,7 +159,7 @@ impl UnifiedLexicon {
         m.insert("raw_bytes".into(), GridVal::Int(self.raw_bytes as i64));
         m.insert("unique_bytes".into(), GridVal::Int(unique_bytes as i64));
         m.insert("interned_bytes".into(), GridVal::Int(interned_bytes as i64));
-        GridVal::Map(m)
+        GridVal::map(m)
     }
 }
 
@@ -179,12 +187,14 @@ pub enum GridVal {
     Int(i64),
     Float(f64),
     Str(String),
-    List(Vec<GridVal>),
-    Map(BTreeMap<String, GridVal>),
-    Closure { arity: usize, frame_size: usize, captured: Vec<(usize, GridVal)>, body: Vec<Expr>, grid_id: String },
+    List(Arc<Vec<GridVal>>),
+    Map(Arc<BTreeMap<String, GridVal>>),
+    Closure { arity: usize, frame_size: usize, captured: Vec<(usize, GridVal)>, body: Arc<Vec<Expr>>, grid_id: String },
 }
 
 impl GridVal {
+    #[inline] pub fn list(xs: Vec<GridVal>) -> Self { GridVal::List(Arc::new(xs)) }
+    #[inline] pub fn map(m: BTreeMap<String, GridVal>) -> Self { GridVal::Map(Arc::new(m)) }
     pub fn as_f64(&self) -> f64 {
         match self {
             GridVal::Int(i) => *i as f64,
@@ -231,8 +241,8 @@ impl GridVal {
             (GridVal::Float(a), GridVal::Float(b)) => (a - b).abs() < 1e-9,
             (GridVal::Int(a), GridVal::Float(b)) | (GridVal::Float(b), GridVal::Int(a)) => ((*a as f64) - b).abs() < 1e-9,
             (GridVal::Str(a), GridVal::Str(b)) => a == b,
-            (GridVal::List(a), GridVal::List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.deep_eq(y)),
-            (GridVal::Map(a), GridVal::Map(b)) => a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).map(|ov| v.deep_eq(ov)).unwrap_or(false)),
+            (GridVal::List(a), GridVal::List(b)) => Arc::ptr_eq(a, b) || (a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.deep_eq(y))),
+            (GridVal::Map(a), GridVal::Map(b)) => Arc::ptr_eq(a, b) || (a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).map(|ov| v.deep_eq(ov)).unwrap_or(false))),
             _ => false,
         }
     }
@@ -266,12 +276,12 @@ fn encode_val(v: &GridVal, out: &mut Vec<u8>) {
         GridVal::List(xs) => {
             out.push(5);
             out.extend_from_slice(&(xs.len() as u32).to_le_bytes());
-            for x in xs { encode_val(x, out); }
+            for x in xs.iter() { encode_val(x, out); }
         }
         GridVal::Map(m) => {
             out.push(6);
             out.extend_from_slice(&(m.len() as u32).to_le_bytes());
-            for (k, val) in m {
+            for (k, val) in m.iter() {
                 out.extend_from_slice(&(k.len() as u32).to_le_bytes());
                 out.extend_from_slice(k.as_bytes());
                 encode_val(val, out);
@@ -299,7 +309,7 @@ fn decode_val(buf: &[u8], off: &mut usize, depth: usize) -> Result<GridVal, Stri
             need(*off, 4)?; let n = u32::from_le_bytes(buf[*off..*off+4].try_into().unwrap()) as usize; *off += 4;
             let mut xs = Vec::with_capacity(n.min(4096));
             for _ in 0..n { xs.push(decode_val(buf, off, depth + 1)?); }
-            Ok(GridVal::List(xs))
+            Ok(GridVal::list(xs))
         }
         6 => {
             need(*off, 4)?; let n = u32::from_le_bytes(buf[*off..*off+4].try_into().unwrap()) as usize; *off += 4;
@@ -310,7 +320,7 @@ fn decode_val(buf: &[u8], off: &mut usize, depth: usize) -> Result<GridVal, Stri
                 let v = decode_val(buf, off, depth + 1)?;
                 m.insert(k, v);
             }
-            Ok(GridVal::Map(m))
+            Ok(GridVal::map(m))
         }
         t => Err(format!("unknown binary val tag {t}")),
     }
@@ -347,7 +357,7 @@ pub fn json_parse(s: &str) -> Result<GridVal, String> {
                     self.i += 1;
                     let mut m = BTreeMap::new();
                     self.ws();
-                    if self.b.get(self.i) == Some(&b'}') { self.i += 1; return Ok(GridVal::Map(m)); }
+                    if self.b.get(self.i) == Some(&b'}') { self.i += 1; return Ok(GridVal::map(m)); }
                     loop {
                         self.ws();
                         let k = self.parse_str()?;
@@ -359,7 +369,7 @@ pub fn json_parse(s: &str) -> Result<GridVal, String> {
                         self.ws();
                         match self.b.get(self.i) {
                             Some(&b',') => self.i += 1,
-                            Some(&b'}') => { self.i += 1; return Ok(GridVal::Map(m)); }
+                            Some(&b'}') => { self.i += 1; return Ok(GridVal::map(m)); }
                             _ => return Err("expected ',' or '}'".into()),
                         }
                     }
@@ -368,13 +378,13 @@ pub fn json_parse(s: &str) -> Result<GridVal, String> {
                     self.i += 1;
                     let mut xs = Vec::new();
                     self.ws();
-                    if self.b.get(self.i) == Some(&b']') { self.i += 1; return Ok(GridVal::List(xs)); }
+                    if self.b.get(self.i) == Some(&b']') { self.i += 1; return Ok(GridVal::list(xs)); }
                     loop {
                         xs.push(self.parse_val(depth + 1)?);
                         self.ws();
                         match self.b.get(self.i) {
                             Some(&b',') => self.i += 1,
-                            Some(&b']') => { self.i += 1; return Ok(GridVal::List(xs)); }
+                            Some(&b']') => { self.i += 1; return Ok(GridVal::list(xs)); }
                             _ => return Err("expected ',' or ']'".into()),
                         }
                     }
@@ -556,7 +566,7 @@ pub enum Expr {
     And(Vec<Expr>),
     Or(Vec<Expr>),
     Let { bindings: Vec<(usize, Expr)>, body: Vec<Expr> },
-    Lam { arity: usize, frame_size: usize, captures: Vec<(usize, usize)>, body: Vec<Expr> },
+    Lam { arity: usize, frame_size: usize, captures: Vec<(usize, usize)>, body: Arc<Vec<Expr>> },
     Op(OpId, Vec<Expr>),
     LocalCall(String, Vec<Expr>),
 }
@@ -683,7 +693,7 @@ fn compile_expr(node: &Sexp, scopes: &mut Vec<Scope>) -> Result<Expr, String> {
                     let mut body = Vec::new();
                     for bi in &items[2..] { body.push(compile_expr(bi, scopes)?); }
                     let sc = scopes.pop().unwrap();
-                    Expr::Lam { arity, frame_size: sc.next_slot, captures: sc.captures, body }
+                    Expr::Lam { arity, frame_size: sc.next_slot, captures: sc.captures, body: Arc::new(body) }
                 }
                 _ => {
                     let mut args = Vec::with_capacity(items.len() - 1);
@@ -729,7 +739,8 @@ pub struct CompiledExpr { pub frame_size: usize, pub expr: Expr }
 #[derive(Clone, Debug)]
 pub struct GridCapsule {
     pub id: String, pub sphere: u8, pub conduits: Vec<String>, pub src: String, pub bytes: usize, pub sha256: String,
-    pub data: BTreeMap<String, GridVal>, pub fns: BTreeMap<String, CompiledFn>, pub tests: Vec<(String, CompiledExpr)>, pub raw_tokens: Vec<String>,
+    pub data: BTreeMap<String, GridVal>, pub fns: BTreeMap<String, Arc<CompiledFn>>, pub tests: Vec<(String, CompiledExpr)>, pub raw_tokens: Vec<String>,
+    pub compiled: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -751,6 +762,35 @@ fn file_sig(path: &Path) -> Option<(SystemTime, u64)> {
 #[derive(Clone, Debug)]
 pub struct VerifyReport { pub ok: bool, pub grids: usize, pub passed: usize, pub failed: usize, pub raw_total_bytes: usize, pub max_capsule_bytes: usize, pub failures: Vec<String> }
 
+fn parse_grid_defs(gform: &[Sexp], want_data: bool) -> Result<(Option<u8>, Vec<String>, Vec<(String, CompiledExpr)>, BTreeMap<String, Arc<CompiledFn>>, Vec<(String, CompiledExpr)>), String> {
+    let (mut sp, mut conduits, mut data_exprs, mut fns, mut tests) = (None, Vec::new(), Vec::new(), BTreeMap::new(), Vec::new());
+    for item in &gform[2..] {
+        if let Sexp::List(p) = item {
+            if let Some(Sexp::Sym(h)) = p.first() {
+                match h.as_str() {
+                    "sphere" => if let Some(Sexp::Int(v)) = p.get(1) { sp = Some((*v).clamp(1, 12) as u8); },
+                    "conduits" => for c in &p[1..] { if let Sexp::Str(s) | Sexp::Sym(s) = c { conduits.push(s.clone()); } },
+                    "data" if want_data => if let (Some(Sexp::Str(k) | Sexp::Sym(k)), Some(e)) = (p.get(1), p.get(2)) {
+                        let (fs, mut body) = compile_body(&[], std::slice::from_ref(e))?;
+                        data_exprs.push((k.clone(), CompiledExpr { frame_size: fs, expr: body.pop().unwrap_or(Expr::Null) }));
+                    },
+                    "fn" => if let (Some(Sexp::Sym(n)), Some(Sexp::List(ps))) = (p.get(1), p.get(2)) {
+                        let params: Vec<String> = ps.iter().filter_map(|x| if let Sexp::Sym(s) = x { Some(s.clone()) } else { None }).collect();
+                        let (arity, (frame_size, body)) = (params.len(), compile_body(&params, &p[3..])?);
+                        fns.insert(n.clone(), Arc::new(CompiledFn { arity, frame_size, body }));
+                    },
+                    "test" => if let (Some(Sexp::Str(tn) | Sexp::Sym(tn)), Some(e)) = (p.get(1), p.get(2)) {
+                        let (fs, mut body) = compile_body(&[], std::slice::from_ref(e))?;
+                        tests.push((tn.clone(), CompiledExpr { frame_size: fs, expr: body.pop().unwrap_or(Expr::Null) }));
+                    },
+                    _ => {}
+                }
+            }
+        }
+    }
+    Ok((sp, conduits, data_exprs, fns, tests))
+}
+
 impl GridFabric {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load_dir(&mut self, dir: &Path) -> Result<usize, String> {
@@ -762,6 +802,16 @@ impl GridFabric {
             self.register_source_opts(&src, None, None, true)?;
         }
         Ok(files.len())
+    }
+
+    pub fn ensure_compiled(&mut self, gid: &str) -> Result<(), String> {
+        if self.grids.get(gid).map(|g| g.compiled).unwrap_or(true) { return Ok(()); }
+        let src = self.grids.get(gid).map(|g| g.src.clone()).unwrap_or_default();
+        let forms = parse_sexp(&src)?;
+        let Some(Sexp::List(gform)) = forms.first() else { return Err(format!("expected (grid ...) in {gid}")); };
+        let (_, conduits, _, fns, tests) = parse_grid_defs(gform, false)?;
+        if let Some(g) = self.grids.get_mut(gid) { g.conduits = conduits; g.fns = fns; g.tests = tests; g.compiled = true; }
+        Ok(())
     }
 
     pub fn register_source_opts(&mut self, src: &str, forced_id: Option<&str>, forced_sphere: Option<u8>, eval_data: bool) -> Result<String, String> {
@@ -776,39 +826,13 @@ impl GridFabric {
             Some(s) => s.to_string(),
             None => match gform.get(1) { Some(Sexp::Str(s) | Sexp::Sym(s)) => s.clone(), _ => return Err("missing id".into()) },
         };
-        let mut sphere = forced_sphere.unwrap_or(1);
-        let mut conduits = Vec::new();
-        let mut data_exprs = Vec::new();
-        let mut fns = BTreeMap::new();
-        let mut tests = Vec::new();
-        for item in &gform[2..] {
-            if let Sexp::List(p) = item {
-                if let Some(Sexp::Sym(h)) = p.first() {
-                    match h.as_str() {
-                        "sphere" => if let Some(Sexp::Int(v)) = p.get(1) { sphere = (*v).clamp(1, 12) as u8; },
-                        "conduits" => for c in &p[1..] { if let Sexp::Str(s) | Sexp::Sym(s) = c { conduits.push(s.clone()); } },
-                        "data" => if let (Some(Sexp::Str(k) | Sexp::Sym(k)), Some(e)) = (p.get(1), p.get(2)) {
-                            let (fs, mut body) = compile_body(&[], std::slice::from_ref(e))?;
-                            data_exprs.push((k.clone(), CompiledExpr { frame_size: fs, expr: body.pop().unwrap_or(Expr::Null) }));
-                        },
-                        "fn" => if let (Some(Sexp::Sym(n)), Some(Sexp::List(ps))) = (p.get(1), p.get(2)) {
-                            let params: Vec<String> = ps.iter().filter_map(|x| if let Sexp::Sym(s) = x { Some(s.clone()) } else { None }).collect();
-                            let arity = params.len();
-                            let (frame_size, body) = compile_body(&params, &p[3..])?;
-                            fns.insert(n.clone(), CompiledFn { arity, frame_size, body });
-                        },
-                        "test" => if let (Some(Sexp::Str(tn) | Sexp::Sym(tn)), Some(e)) = (p.get(1), p.get(2)) {
-                            let (fs, mut body) = compile_body(&[], std::slice::from_ref(e))?;
-                            tests.push((tn.clone(), CompiledExpr { frame_size: fs, expr: body.pop().unwrap_or(Expr::Null) }));
-                        },
-                        _ => {}
-                    }
-                }
-            }
-        }
+        let (sp_opt, conduits, data_exprs, fns, tests) = parse_grid_defs(gform, true)?;
+        let sphere = sp_opt.or(forced_sphere).unwrap_or(1);
+        let raw_tokens = tokenize_lossless(src);
+        for t in &raw_tokens { self.lexicon.intern(t); }
         let capsule = GridCapsule {
             id: id.clone(), sphere, conduits, src: src.to_string(), bytes: raw_bytes, sha256: sha256_hex(src),
-            data: BTreeMap::new(), fns, tests, raw_tokens: tokenize_lossless(src),
+            data: BTreeMap::new(), fns, tests, raw_tokens, compiled: true,
         };
         let prev = self.grids.insert(id.clone(), capsule);
         if eval_data {
@@ -826,8 +850,6 @@ impl GridFabric {
                 }
             }
         }
-        let toks = self.grids.get(&id).map(|g| g.raw_tokens.clone()).unwrap_or_default();
-        for t in toks { self.lexicon.intern(&t); }
         Ok(id)
     }
 
@@ -841,8 +863,8 @@ impl GridFabric {
                 }
                 if !cur.is_empty() { self.word_lexicon.intern(&cur); }
             }
-            GridVal::List(xs) => for x in xs { self.index_words(x); },
-            GridVal::Map(m) => for (k, val) in m { self.word_lexicon.intern(k); self.index_words(val); },
+            GridVal::List(xs) => for x in xs.iter() { self.index_words(x); },
+            GridVal::Map(m) => for (k, val) in m.iter() { self.word_lexicon.intern(k); self.index_words(val); },
             _ => {}
         }
     }
@@ -853,6 +875,7 @@ impl GridFabric {
 
     fn call_depth(&mut self, gid: &str, fname: &str, args: &[GridVal], depth: usize) -> Result<GridVal, String> {
         if depth > 2048 { return Err("max recursion".into()); }
+        self.ensure_compiled(gid)?;
         let gfn = self.grids.get(gid).and_then(|g| g.fns.get(fname)).cloned()
             .ok_or_else(|| format!("fn '{fname}' not found in '{gid}'"))?;
         let mut frame = vec![GridVal::Null; gfn.frame_size.max(gfn.arity)];
@@ -874,7 +897,7 @@ impl GridFabric {
                 if *slot < frame.len() { frame[*slot] = val.clone(); }
             }
             let mut res = GridVal::Null;
-            for expr in body { res = self.eval_expr(expr, &mut frame, grid_id, depth + 1)?; }
+            for expr in body.iter() { res = self.eval_expr(expr, &mut frame, grid_id, depth + 1)?; }
             Ok(res)
         } else { Err("expected closure".into()) }
     }
@@ -940,11 +963,12 @@ impl GridFabric {
             Expr::Op(op, arg_exprs) => {
                 let mut args = Vec::with_capacity(arg_exprs.len());
                 for it in arg_exprs { args.push(self.eval_expr(it, slots, cur, depth + 1)?); }
-                self.apply_op(*op, &args, depth + 1)
+                self.apply_op(*op, args, depth + 1)
             }
             Expr::LocalCall(name, arg_exprs) => {
                 let mut args = Vec::with_capacity(arg_exprs.len());
                 for it in arg_exprs { args.push(self.eval_expr(it, slots, cur, depth + 1)?); }
+                self.ensure_compiled(cur)?;
                 if self.grids.get(cur).map(|gr| gr.fns.contains_key(name)).unwrap_or(false) {
                     self.call_depth(cur, name, &args, depth + 1)
                 } else {
@@ -954,41 +978,41 @@ impl GridFabric {
         }
     }
 
-    pub fn apply_op(&mut self, op: OpId, a: &[GridVal], depth: usize) -> Result<GridVal, String> {
-        let g = |i: usize| a.get(i).cloned().unwrap_or(GridVal::Null);
+    pub fn apply_op(&mut self, op: OpId, mut a: Vec<GridVal>, depth: usize) -> Result<GridVal, String> {
+        #[inline] fn r(a: &[GridVal], i: usize) -> &GridVal { a.get(i).unwrap_or(&GridVal::Null) }
         match op {
-            OpId::List => Ok(GridVal::List(a.to_vec())),
+            OpId::List => Ok(GridVal::list(a)),
             OpId::MapOf => {
                 let mut m = BTreeMap::new();
-                let mut i = 0;
-                while i + 1 < a.len() { m.insert(a[i].as_str_owned(), a[i+1].clone()); i += 2; }
-                Ok(GridVal::Map(m))
+                let mut it = a.into_iter();
+                while let (Some(k), Some(v)) = (it.next(), it.next()) { m.insert(k.as_str_owned(), v); }
+                Ok(GridVal::map(m))
             }
             OpId::Add => if a.iter().all(|v| matches!(v, GridVal::Int(_))) { Ok(GridVal::Int(a.iter().map(|v| v.as_i64()).sum())) } else { Ok(GridVal::Float(a.iter().map(|v| v.as_f64()).sum())) },
             OpId::Sub => if a.len() == 1 { match &a[0] { GridVal::Int(i) => Ok(GridVal::Int(-i)), o => Ok(GridVal::Float(-o.as_f64())) } }
                 else if matches!((a.first(), a.get(1)), (Some(GridVal::Int(_)), Some(GridVal::Int(_)))) { Ok(GridVal::Int(a[0].as_i64() - a[1].as_i64())) }
-                else { Ok(GridVal::Float(g(0).as_f64() - g(1).as_f64())) },
+                else { Ok(GridVal::Float(r(&a, 0).as_f64() - r(&a, 1).as_f64())) },
             OpId::Mul => if a.iter().all(|v| matches!(v, GridVal::Int(_))) { Ok(GridVal::Int(a.iter().map(|v| v.as_i64()).product())) } else { Ok(GridVal::Float(a.iter().map(|v| v.as_f64()).product())) },
-            OpId::Div => { let d = g(1).as_f64(); Ok(GridVal::Float(if d.abs() < 1e-18 { 0.0 } else { g(0).as_f64() / d })) }
-            OpId::Rem => { let d = g(1).as_i64(); Ok(GridVal::Int(if d == 0 { 0 } else { g(0).as_i64().rem_euclid(d) })) }
-            OpId::Pow => Ok(GridVal::Float(g(0).as_f64().powf(g(1).as_f64()))),
-            OpId::Sqrt => Ok(GridVal::Float(g(0).as_f64().max(0.0).sqrt())),
-            OpId::Abs => match &g(0) { GridVal::Int(i) => Ok(GridVal::Int(i.abs())), o => Ok(GridVal::Float(o.as_f64().abs())) },
-            OpId::Min => Ok(if g(0).as_f64() <= g(1).as_f64() { g(0) } else { g(1) }),
-            OpId::Max => Ok(if g(0).as_f64() >= g(1).as_f64() { g(0) } else { g(1) }),
+            OpId::Div => { let d = r(&a, 1).as_f64(); Ok(GridVal::Float(if d.abs() < 1e-18 { 0.0 } else { r(&a, 0).as_f64() / d })) }
+            OpId::Rem => { let d = r(&a, 1).as_i64(); Ok(GridVal::Int(if d == 0 { 0 } else { r(&a, 0).as_i64().rem_euclid(d) })) }
+            OpId::Pow => Ok(GridVal::Float(r(&a, 0).as_f64().powf(r(&a, 1).as_f64()))),
+            OpId::Sqrt => Ok(GridVal::Float(r(&a, 0).as_f64().max(0.0).sqrt())),
+            OpId::Abs => match r(&a, 0) { GridVal::Int(i) => Ok(GridVal::Int(i.abs())), o => Ok(GridVal::Float(o.as_f64().abs())) },
+            OpId::Min => Ok(if r(&a, 0).as_f64() <= r(&a, 1).as_f64() { r(&a, 0).clone() } else { r(&a, 1).clone() }),
+            OpId::Max => Ok(if r(&a, 0).as_f64() >= r(&a, 1).as_f64() { r(&a, 0).clone() } else { r(&a, 1).clone() }),
             OpId::Clamp => {
-                let c = g(0).as_f64().max(g(1).as_f64()).min(g(2).as_f64());
+                let c = r(&a, 0).as_f64().max(r(&a, 1).as_f64()).min(r(&a, 2).as_f64());
                 Ok(if (c - c.round()).abs() < 1e-12 { GridVal::Int(c.round() as i64) } else { GridVal::Float(c) })
             }
-            OpId::Floor => Ok(GridVal::Int(g(0).as_f64().floor() as i64)),
-            OpId::Round => Ok(GridVal::Int(g(0).as_f64().round() as i64)),
-            OpId::Sin => Ok(GridVal::Float(g(0).as_f64().sin())),
-            OpId::Cos => Ok(GridVal::Float(g(0).as_f64().cos())),
-            OpId::Exp => Ok(GridVal::Float(g(0).as_f64().clamp(-80.0, 80.0).exp())),
-            OpId::Log => Ok(GridVal::Float(g(0).as_f64().max(1e-12).ln())),
-            OpId::Tanh => Ok(GridVal::Float(g(0).as_f64().tanh())),
-            OpId::PhiFold => Ok(GridVal::Float(g(0).as_f64() / PHI + g(1).as_f64() * (1.0 - 1.0 / PHI))),
-            OpId::Vec12 => Ok(GridVal::List(vec12(&g(0).as_str_owned()))),
+            OpId::Floor => Ok(GridVal::Int(r(&a, 0).as_f64().floor() as i64)),
+            OpId::Round => Ok(GridVal::Int(r(&a, 0).as_f64().round() as i64)),
+            OpId::Sin => Ok(GridVal::Float(r(&a, 0).as_f64().sin())),
+            OpId::Cos => Ok(GridVal::Float(r(&a, 0).as_f64().cos())),
+            OpId::Exp => Ok(GridVal::Float(r(&a, 0).as_f64().clamp(-80.0, 80.0).exp())),
+            OpId::Log => Ok(GridVal::Float(r(&a, 0).as_f64().max(1e-12).ln())),
+            OpId::Tanh => Ok(GridVal::Float(r(&a, 0).as_f64().tanh())),
+            OpId::PhiFold => Ok(GridVal::Float(r(&a, 0).as_f64() / PHI + r(&a, 1).as_f64() * (1.0 - 1.0 / PHI))),
+            OpId::Vec12 => Ok(GridVal::list(vec12(&r(&a, 0).as_str_owned()))),
             OpId::Cosine => {
                 let x = match a.first() { Some(GridVal::List(l)) => l.as_slice(), _ => &[] };
                 let y = match a.get(1) { Some(GridVal::List(l)) => l.as_slice(), _ => &[] };
@@ -1013,7 +1037,7 @@ impl GridFabric {
                     for j in 0..n { sum += row[j].as_f64() * x[j].as_f64(); }
                     out.push(GridVal::Float(sum));
                 }
-                Ok(GridVal::List(out))
+                Ok(GridVal::list(out))
             }
             OpId::MatvecT => {
                 let m = match a.first() { Some(GridVal::List(l)) => l.as_slice(), _ => &[] };
@@ -1028,12 +1052,12 @@ impl GridFabric {
                         }
                     }
                 }
-                Ok(GridVal::List(out.into_iter().map(GridVal::Float).collect()))
+                Ok(GridVal::list(out.into_iter().map(GridVal::Float).collect()))
             }
             OpId::VecAxpy => {
-                let alpha = g(0).as_f64();
+                let alpha = r(&a, 0).as_f64();
                 let y = match a.get(1) { Some(GridVal::List(l)) => l.as_slice(), _ => &[] };
-                let beta = g(2).as_f64();
+                let beta = r(&a, 2).as_f64();
                 let x = match a.get(3) { Some(GridVal::List(l)) => l.as_slice(), _ => &[] };
                 let n = y.len().max(x.len());
                 let mut out = Vec::with_capacity(n);
@@ -1042,7 +1066,7 @@ impl GridFabric {
                     let xi = x.get(i).map(|v| v.as_f64()).unwrap_or(0.0);
                     out.push(GridVal::Float(alpha * yi + beta * xi));
                 }
-                Ok(GridVal::List(out))
+                Ok(GridVal::list(out))
             }
             OpId::VecMul => {
                 let x = match a.first() { Some(GridVal::List(l)) => l.as_slice(), _ => &[] };
@@ -1050,12 +1074,12 @@ impl GridFabric {
                 let n = x.len().min(y.len());
                 let mut out = Vec::with_capacity(n);
                 for i in 0..n { out.push(GridVal::Float(x[i].as_f64() * y[i].as_f64())); }
-                Ok(GridVal::List(out))
+                Ok(GridVal::list(out))
             }
             OpId::OuterAdd => {
                 let m = match a.first() { Some(GridVal::List(l)) => l.as_slice(), _ => &[] };
-                let decay = g(1).as_f64();
-                let lr = g(2).as_f64();
+                let decay = r(&a, 1).as_f64();
+                let lr = r(&a, 2).as_f64();
                 let u = match a.get(3) { Some(GridVal::List(l)) => l.as_slice(), _ => &[] };
                 let v = match a.get(4) { Some(GridVal::List(l)) => l.as_slice(), _ => &[] };
                 let mut out = Vec::with_capacity(m.len());
@@ -1067,58 +1091,80 @@ impl GridFabric {
                         let vj = v.get(j).map(|val| val.as_f64()).unwrap_or(0.0);
                         nrow.push(GridVal::Float(decay * cell.as_f64() + lr * ui * vj));
                     }
-                    out.push(GridVal::List(nrow));
+                    out.push(GridVal::list(nrow));
                 }
-                Ok(GridVal::List(out))
+                Ok(GridVal::list(out))
             }
-            OpId::Eq => Ok(GridVal::Bool(g(0).deep_eq(&g(1)))),
-            OpId::Ne => Ok(GridVal::Bool(!g(0).deep_eq(&g(1)))),
-            OpId::Lt => Ok(GridVal::Bool(g(0).as_f64() < g(1).as_f64())),
-            OpId::Le => Ok(GridVal::Bool(g(0).as_f64() <= g(1).as_f64())),
-            OpId::Gt => Ok(GridVal::Bool(g(0).as_f64() > g(1).as_f64())),
-            OpId::Ge => Ok(GridVal::Bool(g(0).as_f64() >= g(1).as_f64())),
-            OpId::Not => Ok(GridVal::Bool(!g(0).as_bool())),
-            OpId::Len => Ok(GridVal::Int(match g(0) { GridVal::Str(s) => s.len() as i64, GridVal::List(l) => l.len() as i64, GridVal::Map(m) => m.len() as i64, _ => 0 })),
-            OpId::Get => match (&g(0), &g(1)) {
+            OpId::Eq => Ok(GridVal::Bool(r(&a, 0).deep_eq(r(&a, 1)))),
+            OpId::Ne => Ok(GridVal::Bool(!r(&a, 0).deep_eq(r(&a, 1)))),
+            OpId::Lt => Ok(GridVal::Bool(r(&a, 0).as_f64() < r(&a, 1).as_f64())),
+            OpId::Le => Ok(GridVal::Bool(r(&a, 0).as_f64() <= r(&a, 1).as_f64())),
+            OpId::Gt => Ok(GridVal::Bool(r(&a, 0).as_f64() > r(&a, 1).as_f64())),
+            OpId::Ge => Ok(GridVal::Bool(r(&a, 0).as_f64() >= r(&a, 1).as_f64())),
+            OpId::Not => Ok(GridVal::Bool(!r(&a, 0).as_bool())),
+            OpId::Len => Ok(GridVal::Int(match r(&a, 0) { GridVal::Str(s) => s.len() as i64, GridVal::List(l) => l.len() as i64, GridVal::Map(m) => m.len() as i64, _ => 0 })),
+            OpId::Get => match (r(&a, 0), r(&a, 1)) {
                 (GridVal::List(xs), GridVal::Int(i)) => Ok(if *i >= 0 { xs.get(*i as usize).cloned().unwrap_or(GridVal::Null) } else { GridVal::Null }),
+                (GridVal::Map(m), GridVal::Str(k)) => Ok(m.get(k).cloned().unwrap_or(GridVal::Null)),
                 (GridVal::Map(m), k) => Ok(m.get(&k.as_str_owned()).cloned().unwrap_or(GridVal::Null)),
                 _ => Ok(GridVal::Null),
             },
-            OpId::Set => match g(0) {
-                GridVal::List(mut xs) => { let i = g(1).as_i64() as usize; if i < xs.len() { xs[i] = g(2); } Ok(GridVal::List(xs)) }
-                GridVal::Map(mut m) => { m.insert(g(1).as_str_owned(), g(2)); Ok(GridVal::Map(m)) }
-                o => Ok(o),
-            },
-            OpId::Has => match &g(0) { GridVal::Map(m) => Ok(GridVal::Bool(m.contains_key(&g(1).as_str_owned()))), _ => Ok(GridVal::Bool(false)) },
-            OpId::Keys => match &g(0) { GridVal::Map(m) => Ok(GridVal::List(m.keys().cloned().map(GridVal::Str).collect())), _ => Ok(GridVal::List(Vec::new())) },
-            OpId::Vals => match &g(0) { GridVal::Map(m) => Ok(GridVal::List(m.values().cloned().collect())), _ => Ok(GridVal::List(Vec::new())) },
-            OpId::Push => match g(0) { GridVal::List(mut xs) => { xs.push(g(1)); Ok(GridVal::List(xs)) } _ => Ok(GridVal::List(vec![g(1)])) },
-            OpId::Concat => if !a.is_empty() && a.iter().all(|v| matches!(v, GridVal::List(_))) {
-                let mut out = Vec::new();
-                for v in a { if let GridVal::List(xs) = v { out.extend(xs.iter().cloned()); } }
-                Ok(GridVal::List(out))
-            } else {
-                let mut s = String::new();
-                for v in a { s.push_str(&v.as_str_owned()); }
-                Ok(GridVal::Str(s))
-            },
-            OpId::Slice => {
-                let s = g(1).as_i64().max(0) as usize;
-                let e_opt = a.get(2).map(|v| v.as_i64().max(0) as usize);
-                match g(0) {
-                    GridVal::List(xs) => { let e = e_opt.unwrap_or(xs.len()).min(xs.len()); Ok(GridVal::List(xs[s.min(e)..e].to_vec())) }
-                    GridVal::Str(st) => { let cs: Vec<char> = st.chars().collect(); let e = e_opt.unwrap_or(cs.len()).min(cs.len()); Ok(GridVal::Str(cs[s.min(e)..e].iter().collect())) }
+            OpId::Set => {
+                if a.is_empty() { return Ok(GridVal::Null); }
+                let val = if a.len() > 2 { a.swap_remove(2) } else { GridVal::Null };
+                let key = if a.len() > 1 { a.swap_remove(1) } else { GridVal::Null };
+                match a.swap_remove(0) {
+                    GridVal::List(mut xs) => { let i = key.as_i64() as usize; let v = Arc::make_mut(&mut xs); if i < v.len() { v[i] = val; } Ok(GridVal::List(xs)) }
+                    GridVal::Map(mut m) => { Arc::make_mut(&mut m).insert(key.as_str_owned(), val); Ok(GridVal::Map(m)) }
                     o => Ok(o),
                 }
             }
+            OpId::Has => match r(&a, 0) {
+                GridVal::Map(m) => Ok(GridVal::Bool(match r(&a, 1) { GridVal::Str(k) => m.contains_key(k), k => m.contains_key(&k.as_str_owned()) })),
+                _ => Ok(GridVal::Bool(false)),
+            },
+            OpId::Keys => match r(&a, 0) { GridVal::Map(m) => Ok(GridVal::list(m.keys().cloned().map(GridVal::Str).collect())), _ => Ok(GridVal::list(Vec::new())) },
+            OpId::Vals => match r(&a, 0) { GridVal::Map(m) => Ok(GridVal::list(m.values().cloned().collect())), _ => Ok(GridVal::list(Vec::new())) },
+            OpId::Push => {
+                let item = if a.len() > 1 { a.swap_remove(1) } else { GridVal::Null };
+                if a.is_empty() { return Ok(GridVal::list(vec![item])); }
+                match a.swap_remove(0) {
+                    GridVal::List(mut xs) => { Arc::make_mut(&mut xs).push(item); Ok(GridVal::List(xs)) }
+                    _ => Ok(GridVal::list(vec![item])),
+                }
+            }
+            OpId::Concat => if !a.is_empty() && a.iter().all(|v| matches!(v, GridVal::List(_))) {
+                let cap: usize = a.iter().map(|v| if let GridVal::List(xs) = v { xs.len() } else { 0 }).sum();
+                let mut out = Vec::with_capacity(cap);
+                for v in a { if let GridVal::List(xs) = v { out.extend(xs.iter().cloned()); } }
+                Ok(GridVal::list(out))
+            } else {
+                let mut s = String::new();
+                for v in &a {
+                    if let GridVal::Str(st) = v { s.push_str(st); } else { s.push_str(&v.as_str_owned()); }
+                }
+                Ok(GridVal::Str(s))
+            },
+            OpId::Slice => {
+                let s = r(&a, 1).as_i64().max(0) as usize;
+                let e_opt = a.get(2).map(|v| v.as_i64().max(0) as usize);
+                match r(&a, 0) {
+                    GridVal::List(xs) => { let e = e_opt.unwrap_or(xs.len()).min(xs.len()); Ok(GridVal::list(xs[s.min(e)..e].to_vec())) }
+                    GridVal::Str(st) => {
+                        if st.is_ascii() { let e = e_opt.unwrap_or(st.len()).min(st.len()); Ok(GridVal::Str(st[s.min(e)..e].to_string())) }
+                        else { let cs: Vec<char> = st.chars().collect(); let e = e_opt.unwrap_or(cs.len()).min(cs.len()); Ok(GridVal::Str(cs[s.min(e)..e].iter().collect())) }
+                    }
+                    o => Ok(o.clone()),
+                }
+            }
             OpId::SortBy => {
-                let mut xs = match g(0) { GridVal::List(l) => l, _ => Vec::new() };
-                let k_arg = g(1);
-                let desc = g(2).as_bool();
+                let mut xs = match r(&a, 0) { GridVal::List(l) => (**l).clone(), _ => Vec::new() };
+                let k_arg = r(&a, 1).clone();
+                let desc = r(&a, 2).as_bool();
                 if matches!(k_arg, GridVal::Closure { .. }) {
                     let mut keyed: Vec<(f64, String, GridVal)> = Vec::with_capacity(xs.len());
                     for x in xs {
-                        let kv = self.call_closure(&k_arg, &[x.clone()], depth)?;
+                        let kv = self.call_closure(&k_arg, std::slice::from_ref(&x), depth)?;
                         let (kf, ks) = match &kv {
                             GridVal::Str(s) => (0.0, s.clone()),
                             _ => (kv.as_f64(), String::new()),
@@ -1130,7 +1176,7 @@ impl GridFabric {
                                 else { a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal) };
                         if desc { o.reverse() } else { o }
                     });
-                    return Ok(GridVal::List(keyed.into_iter().map(|t| t.2).collect()));
+                    return Ok(GridVal::list(keyed.into_iter().map(|t| t.2).collect()));
                 }
                 let key = k_arg.as_str_owned();
                 xs.sort_by(|x, y| {
@@ -1145,71 +1191,80 @@ impl GridFabric {
                     let o = vx.partial_cmp(&vy).unwrap_or(std::cmp::Ordering::Equal);
                     if desc { o.reverse() } else { o }
                 });
-                Ok(GridVal::List(xs))
+                Ok(GridVal::list(xs))
             }
             OpId::Map => {
-                let xs = match g(0) { GridVal::List(l) => l, _ => Vec::new() };
-                let cl = g(1); let mut out = Vec::with_capacity(xs.len());
-                for x in xs { out.push(self.call_closure(&cl, &[x], depth)?); }
-                Ok(GridVal::List(out))
+                let xs = match r(&a, 0) { GridVal::List(l) => Arc::clone(l), _ => Arc::new(Vec::new()) };
+                let cl = r(&a, 1);
+                let mut out = Vec::with_capacity(xs.len());
+                for x in xs.iter() { out.push(self.call_closure(cl, std::slice::from_ref(x), depth)?); }
+                Ok(GridVal::list(out))
             }
             OpId::Filter => {
-                let xs = match g(0) { GridVal::List(l) => l, _ => Vec::new() };
-                let cl = g(1); let mut out = Vec::new();
-                for x in xs { if self.call_closure(&cl, &[x.clone()], depth)?.as_bool() { out.push(x); } }
-                Ok(GridVal::List(out))
+                let xs = match r(&a, 0) { GridVal::List(l) => Arc::clone(l), _ => Arc::new(Vec::new()) };
+                let cl = r(&a, 1);
+                let mut out = Vec::new();
+                for x in xs.iter() { if self.call_closure(cl, std::slice::from_ref(x), depth)?.as_bool() { out.push(x.clone()); } }
+                Ok(GridVal::list(out))
             }
             OpId::Fold => {
-                let xs = match g(0) { GridVal::List(l) => l, _ => Vec::new() };
-                let mut acc = g(1); let cl = g(2);
-                for x in xs { acc = self.call_closure(&cl, &[acc, x], depth)?; }
+                let xs = match r(&a, 0) { GridVal::List(l) => Arc::clone(l), _ => Arc::new(Vec::new()) };
+                let cl = r(&a, 2).clone();
+                let mut acc = if a.len() > 1 { std::mem::replace(&mut a[1], GridVal::Null) } else { GridVal::Null };
+                for x in xs.iter() { acc = self.call_closure(&cl, &[acc, x.clone()], depth)?; }
                 Ok(acc)
             }
             OpId::Any => {
-                let xs = match g(0) { GridVal::List(l) => l, _ => Vec::new() };
-                let cl = g(1);
-                for x in xs { if self.call_closure(&cl, &[x], depth)?.as_bool() { return Ok(GridVal::Bool(true)); } }
+                let xs = match r(&a, 0) { GridVal::List(l) => Arc::clone(l), _ => Arc::new(Vec::new()) };
+                let cl = r(&a, 1);
+                for x in xs.iter() { if self.call_closure(cl, std::slice::from_ref(x), depth)?.as_bool() { return Ok(GridVal::Bool(true)); } }
                 Ok(GridVal::Bool(false))
             }
             OpId::All => {
-                let xs = match g(0) { GridVal::List(l) => l, _ => Vec::new() };
-                let cl = g(1);
-                for x in xs { if !self.call_closure(&cl, &[x], depth)?.as_bool() { return Ok(GridVal::Bool(false)); } }
+                let xs = match r(&a, 0) { GridVal::List(l) => Arc::clone(l), _ => Arc::new(Vec::new()) };
+                let cl = r(&a, 1);
+                for x in xs.iter() { if !self.call_closure(cl, std::slice::from_ref(x), depth)?.as_bool() { return Ok(GridVal::Bool(false)); } }
                 Ok(GridVal::Bool(true))
             }
-            OpId::Contains => Ok(GridVal::Bool(g(0).as_str_owned().contains(&g(1).as_str_owned()))),
+            OpId::Contains => Ok(GridVal::Bool(r(&a, 0).as_str_owned().contains(&r(&a, 1).as_str_owned()))),
             OpId::IndexOf => {
-                let hay = g(0).as_str_owned(); let nd = g(1).as_str_owned();
+                let hay = r(&a, 0).as_str_owned(); let nd = r(&a, 1).as_str_owned();
                 Ok(GridVal::Int(hay.find(&nd).map(|b| hay[..b].chars().count() as i64).unwrap_or(-1)))
             }
             OpId::LastIndexOf => {
-                let hay = g(0).as_str_owned(); let nd = g(1).as_str_owned();
+                let hay = r(&a, 0).as_str_owned(); let nd = r(&a, 1).as_str_owned();
                 Ok(GridVal::Int(hay.rfind(&nd).map(|b| hay[..b].chars().count() as i64).unwrap_or(-1)))
             }
-            OpId::ExtractNums => Ok(GridVal::List(extract_nums(&g(0).as_str_owned()))),
-            OpId::EvalArith => Ok(match eval_arith(&g(0).as_str_owned()) {
+            OpId::ExtractNums => Ok(GridVal::list(extract_nums(&r(&a, 0).as_str_owned()))),
+            OpId::EvalArith => Ok(match eval_arith(&r(&a, 0).as_str_owned()) {
                 Some(f) if f.is_finite() => {
                     if (f - f.round()).abs() < 1e-12 && f.abs() < 1e15 { GridVal::Int(f.round() as i64) } else { GridVal::Float(f) }
                 }
                 _ => GridVal::Null,
             }),
-            OpId::Lower => Ok(GridVal::Str(g(0).as_str_owned().to_lowercase())),
-            OpId::Upper => Ok(GridVal::Str(g(0).as_str_owned().to_uppercase())),
-            OpId::Trim => Ok(GridVal::Str(g(0).as_str_owned().trim().to_string())),
-            OpId::Split => Ok(GridVal::List(g(0).as_str_owned().split(&g(1).as_str_owned()).map(|p| GridVal::Str(p.to_string())).collect())),
+            OpId::Lower => Ok(GridVal::Str(r(&a, 0).as_str_owned().to_lowercase())),
+            OpId::Upper => Ok(GridVal::Str(r(&a, 0).as_str_owned().to_uppercase())),
+            OpId::Trim => Ok(GridVal::Str(r(&a, 0).as_str_owned().trim().to_string())),
+            OpId::Split => Ok(GridVal::list(r(&a, 0).as_str_owned().split(&r(&a, 1).as_str_owned()).map(|p| GridVal::Str(p.to_string())).collect())),
             OpId::Join => {
-                let xs = match g(0) { GridVal::List(l) => l, _ => Vec::new() };
-                Ok(GridVal::Str(xs.iter().map(|v| v.as_str_owned()).collect::<Vec<_>>().join(&g(1).as_str_owned())))
+                let sep = r(&a, 1).as_str_owned();
+                let xs = match r(&a, 0) { GridVal::List(l) => l.as_slice(), _ => &[] };
+                let mut out = String::new();
+                for (i, v) in xs.iter().enumerate() {
+                    if i > 0 { out.push_str(&sep); }
+                    if let GridVal::Str(st) = v { out.push_str(st); } else { out.push_str(&v.as_str_owned()); }
+                }
+                Ok(GridVal::Str(out))
             }
-            OpId::StartsWith => Ok(GridVal::Bool(g(0).as_str_owned().starts_with(&g(1).as_str_owned()))),
-            OpId::Replace => Ok(GridVal::Str(g(0).as_str_owned().replace(&g(1).as_str_owned(), &g(2).as_str_owned()))),
-            OpId::Chars => Ok(GridVal::List(g(0).as_str_owned().chars().map(|c| GridVal::Str(c.to_string())).collect())),
-            OpId::CharCode => Ok(GridVal::Int(g(0).as_str_owned().chars().next().map(|c| c as u32 as i64).unwrap_or(0))),
-            OpId::FromCharCode => Ok(GridVal::Str(char::from_u32(g(0).as_i64().max(0) as u32).map(|c| c.to_string()).unwrap_or_default())),
+            OpId::StartsWith => Ok(GridVal::Bool(r(&a, 0).as_str_owned().starts_with(&r(&a, 1).as_str_owned()))),
+            OpId::Replace => Ok(GridVal::Str(r(&a, 0).as_str_owned().replace(&r(&a, 1).as_str_owned(), &r(&a, 2).as_str_owned()))),
+            OpId::Chars => Ok(GridVal::list(r(&a, 0).as_str_owned().chars().map(|c| GridVal::Str(c.to_string())).collect())),
+            OpId::CharCode => Ok(GridVal::Int(r(&a, 0).as_str_owned().chars().next().map(|c| c as u32 as i64).unwrap_or(0))),
+            OpId::FromCharCode => Ok(GridVal::Str(char::from_u32(r(&a, 0).as_i64().max(0) as u32).map(|c| c.to_string()).unwrap_or_default())),
             OpId::Range => {
-                let s = g(0).as_i64(); let e = g(1).as_i64();
+                let s = r(&a, 0).as_i64(); let e = r(&a, 1).as_i64();
                 let count = (e - s).clamp(0, 4096) as usize;
-                Ok(GridVal::List((0..count).map(|k| GridVal::Int(s + k as i64)).collect()))
+                Ok(GridVal::list((0..count).map(|k| GridVal::Int(s + k as i64)).collect()))
             }
             OpId::NowSecs => {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -1220,57 +1275,63 @@ impl GridFabric {
                     Ok(GridVal::Int(unsafe { k12_host_now_secs() } as i64))
                 }
             }
-            OpId::Str => Ok(GridVal::Str(g(0).as_str_owned())),
+            OpId::Str => Ok(GridVal::Str(r(&a, 0).as_str_owned())),
             OpId::Num => {
-                let s = g(0).as_str_owned(); let f = s.trim().parse::<f64>().unwrap_or(0.0);
+                let s = r(&a, 0).as_str_owned(); let f = s.trim().parse::<f64>().unwrap_or(0.0);
                 Ok(if (f - f.round()).abs() < 1e-12 && !s.contains('.') { GridVal::Int(f.round() as i64) } else { GridVal::Float(f) })
             }
-            OpId::JsonParse => json_parse(&g(0).as_str_owned()),
-            OpId::JsonStr => Ok(GridVal::Str(g(0).to_json())),
-            OpId::Sha256 => Ok(GridVal::Str(sha256_hex(&g(0).as_str_owned()))),
-            OpId::Intern => Ok(GridVal::Int(self.word_lexicon.intern(&g(0).as_str_owned()) as i64)),
-            OpId::Word => Ok(GridVal::Str(self.word_lexicon.word(g(0).as_i64() as u32).to_string())),
-            OpId::WordId => Ok(match self.word_lexicon.index.get(&g(0).as_str_owned()) {
-                Some(&id) => GridVal::Int(id as i64),
-                None => GridVal::Int(-1),
-            }),
+            OpId::JsonParse => json_parse(&r(&a, 0).as_str_owned()),
+            OpId::JsonStr => Ok(GridVal::Str(r(&a, 0).to_json())),
+            OpId::Sha256 => Ok(GridVal::Str(sha256_hex(&r(&a, 0).as_str_owned()))),
+            OpId::Intern => Ok(GridVal::Int(self.word_lexicon.intern(&r(&a, 0).as_str_owned()) as i64)),
+            OpId::Word => Ok(GridVal::Str(self.word_lexicon.word(r(&a, 0).as_i64() as u32).to_string())),
+            OpId::WordId => {
+                self.word_lexicon.ensure_index();
+                Ok(match self.word_lexicon.index.get(&r(&a, 0).as_str_owned()) {
+                    Some(&id) => GridVal::Int(id as i64),
+                    None => GridVal::Int(-1),
+                })
+            }
             OpId::LexiconStats => Ok(self.word_lexicon.stats_val()),
             OpId::CallGrid => {
-                let gid = g(0).as_str_owned(); let fname = g(1).as_str_owned();
+                let gid = r(&a, 0).as_str_owned(); let fname = r(&a, 1).as_str_owned();
                 self.call_depth(&gid, &fname, if a.len() > 2 { &a[2..] } else { &[] }, depth + 1)
             }
-            OpId::GridData => Ok(self.grids.get(&g(0).as_str_owned()).and_then(|gr| gr.data.get(&g(1).as_str_owned())).cloned().unwrap_or(GridVal::Null)),
+            OpId::GridData => Ok(self.grids.get(&r(&a, 0).as_str_owned()).and_then(|gr| gr.data.get(&r(&a, 1).as_str_owned())).cloned().unwrap_or(GridVal::Null)),
             OpId::GridSetData => {
-                let gid = g(0).as_str_owned(); let k = g(1).as_str_owned(); let v = g(2);
+                let gid = r(&a, 0).as_str_owned(); let k = r(&a, 1).as_str_owned();
+                let v = if a.len() > 2 { a.swap_remove(2) } else { GridVal::Null };
                 if !Self::is_secret_key(&k) { self.index_words(&v); }
                 self.grids.get_mut(&gid).ok_or_else(|| format!("unknown grid {gid}"))?.data.insert(k, v);
                 Ok(GridVal::Bool(true))
             }
             OpId::GridMapGet => {
-                let gid = g(0).as_str_owned(); let dk = g(1).as_str_owned(); let mk = g(2).as_str_owned();
+                let gid = r(&a, 0).as_str_owned(); let dk = r(&a, 1).as_str_owned(); let mk = r(&a, 2).as_str_owned();
                 Ok(self.grids.get(&gid).and_then(|gr| gr.data.get(&dk)).and_then(|v| {
                     if let GridVal::Map(m) = v { m.get(&mk).cloned() } else { None }
                 }).unwrap_or(GridVal::Null))
             }
             OpId::GridMapPut => {
-                let gid = g(0).as_str_owned(); let dk = g(1).as_str_owned(); let mk = g(2).as_str_owned(); let val = g(3);
+                let gid = r(&a, 0).as_str_owned(); let dk = r(&a, 1).as_str_owned(); let mk = r(&a, 2).as_str_owned();
+                let val = if a.len() > 3 { a.swap_remove(3) } else { GridVal::Null };
                 if !Self::is_secret_key(&dk) && !Self::is_secret_key(&mk) { self.index_words(&val); }
                 let gr = self.grids.get_mut(&gid).ok_or_else(|| format!("unknown grid {gid}"))?;
-                let slot = gr.data.entry(dk).or_insert_with(|| GridVal::Map(BTreeMap::new()));
-                if let GridVal::Map(m) = slot { m.insert(mk, val); }
-                else { let mut m = BTreeMap::new(); m.insert(mk, val); *slot = GridVal::Map(m); }
+                let slot = gr.data.entry(dk).or_insert_with(|| GridVal::map(BTreeMap::new()));
+                if let GridVal::Map(m) = slot { Arc::make_mut(m).insert(mk, val); }
+                else { let mut m = BTreeMap::new(); m.insert(mk, val); *slot = GridVal::map(m); }
                 Ok(GridVal::Bool(true))
             }
             OpId::GridMapPut2 => {
-                let gid = g(0).as_str_owned(); let dk = g(1).as_str_owned();
-                let k1 = g(2).as_str_owned(); let k2 = g(3).as_str_owned(); let val = g(4);
+                let gid = r(&a, 0).as_str_owned(); let dk = r(&a, 1).as_str_owned();
+                let k1 = r(&a, 2).as_str_owned(); let k2 = r(&a, 3).as_str_owned();
+                let val = if a.len() > 4 { a.swap_remove(4) } else { GridVal::Null };
                 let gr = self.grids.get_mut(&gid).ok_or_else(|| format!("unknown grid {gid}"))?;
-                let slot = gr.data.entry(dk).or_insert_with(|| GridVal::Map(BTreeMap::new()));
-                if !matches!(slot, GridVal::Map(_)) { *slot = GridVal::Map(BTreeMap::new()); }
+                let slot = gr.data.entry(dk).or_insert_with(|| GridVal::map(BTreeMap::new()));
+                if !matches!(slot, GridVal::Map(_)) { *slot = GridVal::map(BTreeMap::new()); }
                 if let GridVal::Map(outer) = slot {
-                    let inner = outer.entry(k1).or_insert_with(|| GridVal::Map(BTreeMap::new()));
-                    if !matches!(inner, GridVal::Map(_)) { *inner = GridVal::Map(BTreeMap::new()); }
-                    if let GridVal::Map(im) = inner { im.insert(k2, val); }
+                    let inner = Arc::make_mut(outer).entry(k1).or_insert_with(|| GridVal::map(BTreeMap::new()));
+                    if !matches!(inner, GridVal::Map(_)) { *inner = GridVal::map(BTreeMap::new()); }
+                    if let GridVal::Map(im) = inner { Arc::make_mut(im).insert(k2, val); }
                 }
                 Ok(GridVal::Bool(true))
             }
@@ -1287,32 +1348,34 @@ impl GridFabric {
                 #[cfg(target_arch = "wasm32")]
                 { Ok(GridVal::Bool(false)) }
             }
-            OpId::GridIds => Ok(GridVal::List(self.grids.keys().cloned().map(GridVal::Str).collect())),
+            OpId::GridIds => Ok(GridVal::list(self.grids.keys().cloned().map(GridVal::Str).collect())),
             OpId::GridMeta => {
-                let Some(gr) = self.grids.get(&g(0).as_str_owned()) else { return Ok(GridVal::Null); };
+                let gid = r(&a, 0).as_str_owned();
+                let _ = self.ensure_compiled(&gid);
+                let Some(gr) = self.grids.get(&gid) else { return Ok(GridVal::Null); };
                 let mut m = BTreeMap::new();
                 m.insert("id".into(), GridVal::Str(gr.id.clone()));
                 m.insert("sphere".into(), GridVal::Int(gr.sphere as i64));
                 m.insert("bytes".into(), GridVal::Int(gr.bytes as i64));
                 m.insert("sha256".into(), GridVal::Str(gr.sha256.clone()));
-                m.insert("conduits".into(), GridVal::List(gr.conduits.iter().cloned().map(GridVal::Str).collect()));
-                m.insert("fns".into(), GridVal::List(gr.fns.keys().cloned().map(GridVal::Str).collect()));
-                m.insert("data_keys".into(), GridVal::List(gr.data.keys().cloned().map(GridVal::Str).collect()));
-                Ok(GridVal::Map(m))
+                m.insert("conduits".into(), GridVal::list(gr.conduits.iter().cloned().map(GridVal::Str).collect()));
+                m.insert("fns".into(), GridVal::list(gr.fns.keys().cloned().map(GridVal::Str).collect()));
+                m.insert("data_keys".into(), GridVal::list(gr.data.keys().cloned().map(GridVal::Str).collect()));
+                Ok(GridVal::map(m))
             }
-            OpId::GridSrc => Ok(self.grids.get(&g(0).as_str_owned()).map(|gr| GridVal::Str(gr.src.clone())).unwrap_or(GridVal::Null)),
-            OpId::GridDefine => self.define_grid_atomic(&g(0).as_str_owned(), g(1).as_i64().clamp(1, 12) as u8, &g(2).as_str_owned()),
-            OpId::TryGridDefine => match self.define_grid_atomic(&g(0).as_str_owned(), g(1).as_i64().clamp(1, 12) as u8, &g(2).as_str_owned()) {
+            OpId::GridSrc => Ok(self.grids.get(&r(&a, 0).as_str_owned()).map(|gr| GridVal::Str(gr.src.clone())).unwrap_or(GridVal::Null)),
+            OpId::GridDefine => self.define_grid_atomic(&r(&a, 0).as_str_owned(), r(&a, 1).as_i64().clamp(1, 12) as u8, &r(&a, 2).as_str_owned()),
+            OpId::TryGridDefine => match self.define_grid_atomic(&r(&a, 0).as_str_owned(), r(&a, 1).as_i64().clamp(1, 12) as u8, &r(&a, 2).as_str_owned()) {
                 Ok(v) => Ok(v),
                 Err(e) => {
                     let mut m = BTreeMap::new();
                     m.insert("ok".into(), GridVal::Bool(false));
                     m.insert("error".into(), GridVal::Str(e));
-                    Ok(GridVal::Map(m))
+                    Ok(GridVal::map(m))
                 }
             },
             OpId::GridDelete => {
-                let gid = g(0).as_str_owned();
+                let gid = r(&a, 0).as_str_owned();
                 let mut m = BTreeMap::new();
                 if self.grids.remove(&gid).is_some() {
                     #[cfg(not(target_arch = "wasm32"))]
@@ -1323,10 +1386,10 @@ impl GridFabric {
                     m.insert("ok".into(), GridVal::Bool(false));
                     m.insert("error".into(), GridVal::Str(format!("grid not found: {gid}")));
                 }
-                Ok(GridVal::Map(m))
+                Ok(GridVal::map(m))
             }
             OpId::HttpFetch => {
-                let url = g(0).as_str_owned();
+                let url = r(&a, 0).as_str_owned();
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     let post = a.get(1).and_then(|v| match v {
@@ -1342,12 +1405,12 @@ impl GridFabric {
                     m.insert("url".into(), GridVal::Str(url));
                     m.insert("driver".into(), GridVal::Str("wasm".into()));
                     m.insert("error".into(), GridVal::Str("wasm_offline_vm".into()));
-                    Ok(GridVal::Map(m))
+                    Ok(GridVal::map(m))
                 }
             }
             OpId::BlobPut => {
-                let id = g(0).as_str_owned();
-                let raw = b64_decode(&g(1).as_str_owned())?;
+                let id = r(&a, 0).as_str_owned();
+                let raw = b64_decode(&r(&a, 1).as_str_owned())?;
                 if raw.len() > GRID_MAX_BYTES { return Err(format!("blob exceeds 12KB: {}", raw.len())); }
                 let sh = sha256_bytes_hex(&raw);
                 let sz = raw.len() as i64;
@@ -1357,19 +1420,19 @@ impl GridFabric {
                 m.insert("id".into(), GridVal::Str(id));
                 m.insert("bytes".into(), GridVal::Int(sz));
                 m.insert("sha256".into(), GridVal::Str(sh));
-                Ok(GridVal::Map(m))
+                Ok(GridVal::map(m))
             }
             OpId::BlobGet => {
-                let id = g(0).as_str_owned();
+                let id = r(&a, 0).as_str_owned();
                 Ok(self.blobs.get(&id).map(|b| GridVal::Str(b64_encode(b))).unwrap_or(GridVal::Null))
             }
             OpId::BlobList => {
-                let pfx = g(0).as_str_owned();
+                let pfx = r(&a, 0).as_str_owned();
                 let ks = self.blobs.keys().filter(|k| k.starts_with(&pfx)).map(|k| GridVal::Str(k.clone())).collect();
-                Ok(GridVal::List(ks))
+                Ok(GridVal::list(ks))
             }
             OpId::BlobDel => {
-                let id = g(0).as_str_owned();
+                let id = r(&a, 0).as_str_owned();
                 Ok(GridVal::Bool(self.blobs.remove(&id).is_some()))
             }
         }
@@ -1400,7 +1463,7 @@ impl GridFabric {
         m.insert("grid".into(), GridVal::Str(gid.to_string()));
         m.insert("sphere".into(), GridVal::Int(sp as i64));
         m.insert("bytes".into(), GridVal::Int(src.len() as i64));
-        Ok(GridVal::Map(m))
+        Ok(GridVal::map(m))
     }
 
     pub fn verify_all(&mut self) -> VerifyReport {
@@ -1408,6 +1471,9 @@ impl GridFabric {
         let (mut passed, mut failed, mut raw_total, mut max_bytes) = (0usize, 0usize, 0usize, 0usize);
         let mut failures = Vec::new();
         for id in &ids {
+            if let Err(e) = self.ensure_compiled(id) {
+                failed += 1; failures.push(format!("{id}::compile ({e})")); continue;
+            }
             let Some((bytes, tests)) = self.grids.get(id).map(|g| (g.bytes, g.tests.clone())) else { continue; };
             raw_total += bytes;
             if bytes > max_bytes { max_bytes = bytes; }
@@ -1447,7 +1513,7 @@ impl GridFabric {
                 }
                 if cur.len() >= 4 { out.insert(cur); }
             }
-            GridVal::List(xs) => for x in xs { Self::collect_secret_words(x, out); },
+            GridVal::List(xs) => for x in xs.iter() { Self::collect_secret_words(x, out); },
             GridVal::Map(m) => for val in m.values() { Self::collect_secret_words(val, out); },
             _ => {}
         }
@@ -1465,11 +1531,20 @@ impl GridFabric {
                 }
             }
         }
+        // K12F v4: frequency-sorted source lexicon + uleb128 varint token IDs (3.4x smaller token stream!)
+        let mut freq: HashMap<&str, usize> = HashMap::new();
+        for g in self.grids.values() {
+            for t in &g.raw_tokens { *freq.entry(t.as_str()).or_insert(0) += 1; }
+        }
+        let mut sorted_words: Vec<(&str, usize)> = freq.into_iter().collect();
+        sorted_words.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        let mut wmap: HashMap<&str, u32> = HashMap::with_capacity(sorted_words.len());
+        for (i, &(w, _)) in sorted_words.iter().enumerate() { wmap.insert(w, i as u32); }
         out.extend_from_slice(b"K12F");
-        out.extend_from_slice(&3u16.to_le_bytes());
-        out.extend_from_slice(&(self.lexicon.words.len() as u32).to_le_bytes());
+        out.extend_from_slice(&4u16.to_le_bytes());
+        out.extend_from_slice(&(sorted_words.len() as u32).to_le_bytes());
         out.extend_from_slice(&(self.grids.len() as u32).to_le_bytes());
-        for w in &self.lexicon.words {
+        for &(w, _) in &sorted_words {
             out.extend_from_slice(&(w.len() as u16).to_le_bytes());
             out.extend_from_slice(w.as_bytes());
         }
@@ -1481,8 +1556,12 @@ impl GridFabric {
             out.extend_from_slice(&(g.bytes as u32).to_le_bytes());
             out.extend_from_slice(&(g.raw_tokens.len() as u32).to_le_bytes());
             for t in &g.raw_tokens {
-                let wid = self.lexicon.index.get(t).copied().unwrap_or(0);
-                out.extend_from_slice(&wid.to_le_bytes());
+                let mut v = wmap.get(t.as_str()).copied().unwrap_or(0);
+                loop {
+                    let b = (v & 0x7f) as u8;
+                    v >>= 7;
+                    if v == 0 { out.push(b); break; } else { out.push(b | 0x80); }
+                }
             }
         }
         // K12F v2: word_lexicon binary snapshot (redact secret tokens on public export, preserving word IDs)
@@ -1547,7 +1626,7 @@ impl GridFabric {
         if &buf[off..off+4] != b"K12F" { return Err("bad K12F magic".into()); }
         off += 4;
         let ver = u16::from_le_bytes([buf[off], buf[off+1]]); off += 2;
-        if ver < 1 || ver > 3 { return Err(format!("bad K12F ver {ver}")); }
+        if ver < 1 || ver > 4 { return Err(format!("bad K12F ver {ver}")); }
         let wc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
         let gc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
         let mut words = Vec::with_capacity(wc);
@@ -1559,6 +1638,8 @@ impl GridFabric {
         }
         let mut fab = Self::default();
         let eval_data = ver == 1;
+        let mut src_total_refs = 0usize;
+        let mut src_raw_bytes = 0usize;
         for _ in 0..gc {
             need(off, 2)?;
             let il = u16::from_le_bytes([buf[off], buf[off+1]]) as usize; off += 2;
@@ -1571,13 +1652,38 @@ impl GridFabric {
             let rl = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
             let tc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
             let mut src = String::with_capacity(rl);
+            let mut raw_tokens = Vec::with_capacity(tc);
             for _ in 0..tc {
-                need(off, 4)?;
-                let wid = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
-                if let Some(w) = words.get(wid) { src.push_str(w); }
+                let wid = if ver >= 4 {
+                    let (mut v, mut shift) = (0u32, 0u32);
+                    loop {
+                        need(off, 1)?;
+                        let b = buf[off]; off += 1;
+                        v |= ((b & 0x7f) as u32) << shift;
+                        if (b & 0x80) == 0 { break; }
+                        shift += 7;
+                    }
+                    v as usize
+                } else {
+                    need(off, 4)?;
+                    let w = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4; w
+                };
+                if let Some(w) = words.get(wid) { src.push_str(w); raw_tokens.push(w.clone()); }
             }
             if src.len() != rl || sha256_hex(&src) != sh { return Err(format!("integrity mismatch: {id}")); }
-            fab.register_source_opts(&src, Some(&id), Some(sp), eval_data)?;
+            src_total_refs += raw_tokens.len();
+            src_raw_bytes += rl;
+            if eval_data {
+                fab.register_source_opts(&src, Some(&id), Some(sp), true)?;
+            } else {
+                fab.grids.insert(id.clone(), GridCapsule {
+                    id, sphere: sp, conduits: Vec::new(), src, bytes: rl, sha256: sh,
+                    data: BTreeMap::new(), fns: BTreeMap::new(), tests: Vec::new(), raw_tokens, compiled: false,
+                });
+            }
+        }
+        if !eval_data {
+            fab.lexicon = UnifiedLexicon { words, index: HashMap::new(), total_refs: src_total_refs, raw_bytes: src_raw_bytes };
         }
         if ver >= 2 {
             need(off, 20)?;
@@ -1585,16 +1691,13 @@ impl GridFabric {
             let raw_bytes = u64::from_le_bytes(buf[off..off+8].try_into().unwrap()) as usize; off += 8;
             let wwc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
             let mut wwords = Vec::with_capacity(wwc);
-            let mut windex = HashMap::with_capacity(wwc);
-            for i in 0..wwc {
+            for _ in 0..wwc {
                 need(off, 2)?;
                 let l = u16::from_le_bytes([buf[off], buf[off+1]]) as usize; off += 2;
                 need(off, l)?;
-                let w = String::from_utf8_lossy(&buf[off..off+l]).to_string(); off += l;
-                windex.insert(w.clone(), i as u32);
-                wwords.push(w);
+                wwords.push(String::from_utf8_lossy(&buf[off..off+l]).to_string()); off += l;
             }
-            fab.word_lexicon = UnifiedLexicon { words: wwords, index: windex, total_refs, raw_bytes };
+            fab.word_lexicon = UnifiedLexicon { words: wwords, index: HashMap::new(), total_refs, raw_bytes };
             need(off, 4)?;
             let sc = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
             for _ in 0..sc {

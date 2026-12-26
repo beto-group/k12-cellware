@@ -37,12 +37,12 @@ mod wasm_abi {
     fn set_err(msg: &str) -> *const u8 {
         let mut m = BTreeMap::new();
         m.insert("status".into(), GridVal::Int(500));
-        m.insert("headers".into(), GridVal::Map(BTreeMap::new()));
+        m.insert("headers".into(), GridVal::map(BTreeMap::new()));
         let mut body = BTreeMap::new();
         body.insert("ok".into(), GridVal::Bool(false));
         body.insert("error".into(), GridVal::Str(msg.to_string()));
-        m.insert("body".into(), GridVal::Str(GridVal::Map(body).to_json()));
-        set_out(GridVal::Map(m).to_json().into_bytes())
+        m.insert("body".into(), GridVal::Str(GridVal::map(body).to_json()));
+        set_out(GridVal::map(m).to_json().into_bytes())
     }
 
     #[no_mangle]
@@ -101,15 +101,15 @@ mod wasm_abi {
             return set_err("bad_utf8");
         };
         let mut req_map = match json_parse(raw) {
-            Ok(GridVal::Map(m)) => m,
+            Ok(GridVal::Map(m)) => (*m).clone(),
             Ok(_) => return set_err("request_must_be_object"),
             Err(e) => return set_err(&e),
         };
         req_map.entry("method".into()).or_insert_with(|| GridVal::Str("GET".into()));
         req_map.entry("path".into()).or_insert_with(|| GridVal::Str("/".into()));
         req_map.entry("query".into()).or_insert_with(|| GridVal::Str(String::new()));
-        req_map.entry("params".into()).or_insert_with(|| GridVal::Map(BTreeMap::new()));
-        req_map.entry("headers".into()).or_insert_with(|| GridVal::Map(BTreeMap::new()));
+        req_map.entry("params".into()).or_insert_with(|| GridVal::map(BTreeMap::new()));
+        req_map.entry("headers".into()).or_insert_with(|| GridVal::map(BTreeMap::new()));
         req_map.entry("body".into()).or_insert_with(|| GridVal::Str(String::new()));
         req_map.entry("transport".into()).or_insert_with(|| GridVal::Str("wasm_local".into()));
 
@@ -120,28 +120,28 @@ mod wasm_abi {
                 st.last_out = msg.as_bytes().to_vec();
                 return st.last_out.as_ptr();
             };
-            let out = match fab.call_grid("WB12", "handle-http", &[GridVal::Map(req_map)]) {
+            let out = match fab.call_grid("WB12", "handle-http", &[GridVal::map(req_map)]) {
                 Ok(GridVal::Map(m)) => {
                     let status = m.get("status").map(|v| v.as_i64()).unwrap_or(200);
                     let headers = match m.get("headers") {
                         Some(GridVal::Map(hm)) => GridVal::Map(hm.clone()),
-                        _ => GridVal::Map(BTreeMap::new()),
+                        _ => GridVal::map(BTreeMap::new()),
                     };
                     let body = m.get("body").map(|v| v.as_str_owned()).unwrap_or_default();
                     let mut resp = BTreeMap::new();
                     resp.insert("status".into(), GridVal::Int(status));
                     resp.insert("headers".into(), headers);
                     resp.insert("body".into(), GridVal::Str(body));
-                    GridVal::Map(resp).to_json()
+                    GridVal::map(resp).to_json()
                 }
                 Ok(v) => {
                     let mut hm = BTreeMap::new();
                     hm.insert("Content-Type".into(), GridVal::Str("application/json".into()));
                     let mut resp = BTreeMap::new();
                     resp.insert("status".into(), GridVal::Int(200));
-                    resp.insert("headers".into(), GridVal::Map(hm));
+                    resp.insert("headers".into(), GridVal::map(hm));
                     resp.insert("body".into(), GridVal::Str(v.to_json()));
-                    GridVal::Map(resp).to_json()
+                    GridVal::map(resp).to_json()
                 }
                 Err(e) => {
                     let mut err = BTreeMap::new();
@@ -149,9 +149,9 @@ mod wasm_abi {
                     err.insert("error".into(), GridVal::Str(e));
                     let mut resp = BTreeMap::new();
                     resp.insert("status".into(), GridVal::Int(500));
-                    resp.insert("headers".into(), GridVal::Map(BTreeMap::new()));
-                    resp.insert("body".into(), GridVal::Str(GridVal::Map(err).to_json()));
-                    GridVal::Map(resp).to_json()
+                    resp.insert("headers".into(), GridVal::map(BTreeMap::new()));
+                    resp.insert("body".into(), GridVal::Str(GridVal::map(err).to_json()));
+                    GridVal::map(resp).to_json()
                 }
             };
             st.last_out = out.into_bytes();
@@ -176,7 +176,7 @@ mod wasm_abi {
         let gid = req.get("grid").map(|v| v.as_str_owned()).unwrap_or_default();
         let fname = req.get("fn").map(|v| v.as_str_owned()).unwrap_or_default();
         let args = match req.get("args") {
-            Some(GridVal::List(xs)) => xs.clone(),
+            Some(GridVal::List(xs)) => (**xs).clone(),
             _ => Vec::new(),
         };
         STATE.with(|cell| {
@@ -191,7 +191,7 @@ mod wasm_abi {
                     let mut m = BTreeMap::new();
                     m.insert("ok".into(), GridVal::Bool(false));
                     m.insert("error".into(), GridVal::Str(e));
-                    GridVal::Map(m).to_json()
+                    GridVal::map(m).to_json()
                 }
             };
             st.last_out = out.into_bytes();
@@ -249,7 +249,7 @@ mod mobile_ffi {
         let mut m = BTreeMap::new();
         m.insert("ok".into(), GridVal::Bool(false));
         m.insert("error".into(), GridVal::Str(msg.to_string()));
-        GridVal::Map(m).to_json()
+        GridVal::map(m).to_json()
     }
 
     #[no_mangle]
@@ -322,14 +322,14 @@ mod mobile_ffi {
             return to_c_ptr("{\"status\":400,\"headers\":{},\"body\":\"{\\\"ok\\\":false,\\\"error\\\":\\\"bad_req\\\"}\"}".into());
         };
         let mut req_map = match json_parse(&raw) {
-            Ok(GridVal::Map(m)) => m,
+            Ok(GridVal::Map(m)) => (*m).clone(),
             _ => return to_c_ptr("{\"status\":400,\"headers\":{},\"body\":\"{\\\"ok\\\":false,\\\"error\\\":\\\"bad_json\\\"}\"}".into()),
         };
         req_map.entry("method".into()).or_insert_with(|| GridVal::Str("GET".into()));
         req_map.entry("path".into()).or_insert_with(|| GridVal::Str("/".into()));
         req_map.entry("query".into()).or_insert_with(|| GridVal::Str(String::new()));
-        req_map.entry("params".into()).or_insert_with(|| GridVal::Map(BTreeMap::new()));
-        req_map.entry("headers".into()).or_insert_with(|| GridVal::Map(BTreeMap::new()));
+        req_map.entry("params".into()).or_insert_with(|| GridVal::map(BTreeMap::new()));
+        req_map.entry("headers".into()).or_insert_with(|| GridVal::map(BTreeMap::new()));
         req_map.entry("body".into()).or_insert_with(|| GridVal::Str(String::new()));
         req_map.entry("transport".into()).or_insert_with(|| GridVal::Str("native_local".into()));
 
@@ -340,33 +340,33 @@ mod mobile_ffi {
             return to_c_ptr("{\"status\":503,\"headers\":{},\"body\":\"{\\\"ok\\\":false,\\\"error\\\":\\\"not_initialized\\\"}\"}".into());
         };
         let _ = fab.refresh_if_stale();
-        let out = match fab.call_grid("WB12", "handle-http", &[GridVal::Map(req_map)]) {
+        let out = match fab.call_grid("WB12", "handle-http", &[GridVal::map(req_map)]) {
             Ok(GridVal::Map(m)) => {
                 let status = m.get("status").map(|v| v.as_i64()).unwrap_or(200);
                 let headers = match m.get("headers") {
                     Some(GridVal::Map(hm)) => GridVal::Map(hm.clone()),
-                    _ => GridVal::Map(BTreeMap::new()),
+                    _ => GridVal::map(BTreeMap::new()),
                 };
                 let body = m.get("body").map(|v| v.as_str_owned()).unwrap_or_default();
                 let mut resp = BTreeMap::new();
                 resp.insert("status".into(), GridVal::Int(status));
                 resp.insert("headers".into(), headers);
                 resp.insert("body".into(), GridVal::Str(body));
-                GridVal::Map(resp).to_json()
+                GridVal::map(resp).to_json()
             }
             Ok(v) => {
                 let mut resp = BTreeMap::new();
                 resp.insert("status".into(), GridVal::Int(200));
-                resp.insert("headers".into(), GridVal::Map(BTreeMap::new()));
+                resp.insert("headers".into(), GridVal::map(BTreeMap::new()));
                 resp.insert("body".into(), GridVal::Str(v.to_json()));
-                GridVal::Map(resp).to_json()
+                GridVal::map(resp).to_json()
             }
             Err(e) => {
                 let mut resp = BTreeMap::new();
                 resp.insert("status".into(), GridVal::Int(500));
-                resp.insert("headers".into(), GridVal::Map(BTreeMap::new()));
+                resp.insert("headers".into(), GridVal::map(BTreeMap::new()));
                 resp.insert("body".into(), GridVal::Str(err_json(&e)));
-                GridVal::Map(resp).to_json()
+                GridVal::map(resp).to_json()
             }
         };
         to_c_ptr(out)
@@ -523,7 +523,7 @@ fn main() {
                 std::process::exit(1);
             };
             let mut count = 0usize;
-            for (rel, content) in files {
+            for (rel, content) in files.iter() {
                 if !safe_relpath(&rel) {
                     eprintln!("EMIT_PATH_ERR: unsafe relpath '{rel}'");
                     std::process::exit(1);
@@ -548,20 +548,22 @@ fn main() {
             let mut rel = match GridFabric::load_fabric(&packed) { Ok(r) => r, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
             let rep2 = rel.verify_all();
             let ok = rep.ok && rep2.ok;
-            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v2\",\"k12f_ver\":3,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
+            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v2.2\",\"k12f_ver\":4,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
                 ok, rep.grids, fab.blobs.len(), rep.passed, rep.failed, rep2.passed, rep2.failed, rep.raw_total_bytes, rep.max_capsule_bytes, packed.len(), fab.lexicon.stats_val().to_json(), fab.word_lexicon.stats_val().to_json());
             if !ok { eprintln!("FAILURES: {:?} {:?}", rep.failures, rep2.failures); std::process::exit(1); }
         }
         "--show" => {
             let Some(gid) = args.get(2) else { eprintln!("Usage: k12_pure --show <GRID> [cold]"); std::process::exit(2); };
             let p = args.get(3).map(PathBuf::from).unwrap_or_else(default_cold_path);
-            let fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let _ = fab.ensure_compiled(gid);
             match fab.grids.get(gid) { Some(g) => println!("{}", g.src), None => { eprintln!("not found: {gid}"); std::process::exit(1); } }
         }
         "--fns" => {
             let Some(gid) = args.get(2) else { eprintln!("Usage: k12_pure --fns <GRID> [cold]"); std::process::exit(2); };
             let p = args.get(3).map(PathBuf::from).unwrap_or_else(default_cold_path);
-            let fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let _ = fab.ensure_compiled(gid);
             match fab.grids.get(gid) {
                 Some(g) => {
                     let fns: Vec<String> = g.fns.keys().map(|k| format!("\"{k}\"")).collect();

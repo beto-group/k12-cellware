@@ -1,11 +1,11 @@
-# K12 Cellware (`k12-cellware` v2.1.0)
+# K12 Cellware (`k12-cellware` v2.2.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
-A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, quant desk, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v3`).
+A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runtime where every organ, router, multi-function compiler, 3D/VFX engine, BitNet LLM, quant desk, autonomous Rattle forge, blind evaluator, legal surface, paper reader, and MCP server runs as an executable **`<= 12,000 B` S-expression grid capsule** stored inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v4`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, zero VPS dependency.**  
-*Roadmap shipped for public release: `v0.8.0` → `v1.0.0` → `v1.9.4` → `v2.0.0` (`K12F v3` native binary shards) → **`v2.1.0` (`TF12-v3` 771K-param 1.58-bit Ternary BitNet WASM SIMD + Pure-Grid 3D/VFX/CAD/Cloth/Path-Tracer/Nuke Engine `/app/3d/` + `TR12_REGIME` Live 4-Asset Regime Switcher + `CH12` Stockfish-17 History Gravity/Malus + `FG12` Autonomous Rattle Forge)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
+*Roadmap shipped for public release: `v0.8.0` → `v1.0.0` → `v2.0.0` (`K12F v3` native binary shards) → `v2.1.0` (`TF12-v3` 771K BitNet 1.58 + Pure-Grid 3D/VFX `/app/3d/` + `TR12_REGIME` + `FG12` Forge) → **`v2.2.0` (`10.4x` Faster `Arc` CoW Zero-Clone VM + `K12F v4` Frequency-Sorted `uleb128` Cold Store `-1.64 MB` + Lazy Grid Compile + `1.91x` Faster `TF12-v3` BitNet LUT `2,260 tok/s` + 2×2 Instant Orbit `/app/3d/`)**. Native mobile apps (Android/iOS) are intentionally held back from public release for now.*
 
 ## Key Links
 - **Portal:** https://k12.beto.group/
@@ -27,15 +27,23 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v2.1.0`)
-- **Executable capsules:** **`148` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,981 B`, `0` cells over `12,000 B`)
-- **Native `K12F v3` binary shards:** **`30` SHA-256 raw shards (`344,300+ B`, each `<= 12,288 B`)** holding `TF12-v3` 771K-param 1.58-bit Ternary BitNet weights (`241,408 B` across `20` shards + BPE) + `CH12` SIMD NNUE weights (`99,600 B` across `9` shards)
-- **Cold store (`k12_cold.k12f`, `K12F v3`):** **`~3.95 MB`** single file (`>300x` word-lexicon dedup, **`>50x`** source-lexicon dedup)
-- **Browser VM (`k12_vm.wasm`):** **`291 KB`** (`no_std`, zero dependencies, runs `K12F v3` binary shards + `blob-*` + upgraded `SortBy` offline in browser `CacheStorage`)
-- **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,285` non-test LOC**, `std`-only bare `rustc`
+## Measured Footprint (`v2.2.0`)
+- **Executable capsules:** **`148` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,871 B`, `0` cells over `12,000 B`)
+- **Native `K12F v4` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** holding `TF12-v3` 771K-param 1.58-bit Ternary BitNet weights (`241,408 B` across `20` shards + BPE) + `CH12` SIMD NNUE weights (`99,600 B` across `9` shards)
+- **Cold store (`k12_cold.k12f`, `K12F v4`):** **`2.35 MB` (`2,463,042 B`)** — down **`-1.64 MB` (`1.70x` smaller!)** via frequency-sorted `uleb128` token streams (`>300x` word-lexicon dedup, **`50.9x`** source-lexicon dedup)
+- **Browser VM (`k12_vm.wasm`):** **`303 KB`** (`no_std`, zero dependencies, supports `K12F v1–v4`, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`)
+- **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,391` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v2.1.0`)
-- **`TF12-v3` 1.58-Bit Ternary BitNet Autonomous Agent (`771,200` params → `3,212 B` `wasm32` `v128` SIMD, zero `rustc`):**
+## Verified Release Metrics (`v2.2.0`)
+- **10x VM & Storage Optimization Pack (`v2.2.0`, `Arc` CoW + Zero-Clone `apply_op` + `K12F v4` `uleb128` + Lazy Compile + BitNet LUT):**
+  - **`--verify-all` (`517 × 2 = 1,034` tests + repack + reload):** **`26,305 ms → 2,520 ms` (`10.44x` faster!)**
+  - **`BD12_PURE` (`40/40` full fabric + WASM audit):** **`7,011 ms → 686 ms` (`10.22x` faster!)**
+  - **Single CLI `--call AE12 gcd` cold startup:** **`116.4 ms → 47.2 ms` (`2.47x` faster!)** via lazy per-grid AST compilation (`ensure_compiled`), lazy `word_lexicon` indexing, and zero re-tokenization on `load_fabric` (100% SHA-256 integrity verification preserved!).
+  - **`K12F v4` Frequency-Sorted `uleb128` Token Stream (backwards-compatible `v1–v4`):** Collapsed the `2.43 MB` `u32` token stream by `~3.4x`, shrinking `k12_cold.k12f` from **`4.19 MB → 2.35 MB` (`-1.64 MB`, `1.70x` smaller!)**.
+  - **`TF12-v3` BitNet 1.58 4-Trit LUT (`3,232 B` WASM `v128` SIMD):** Replaced 40 bit-ops + 8 byte-stores per 8 weights with a 256-entry `i64` lookup table → **`1,184 → 2,260 BPE tok/s` (`1.91x` faster, `36/36 = 100.0%` exact!)**.
+  - **`S3D12` `/app/3d/` 2×2 Coarse-to-Fine Instant Orbit:** Renders `100×64` (`4x` faster) while dragging camera and snaps smoothly to full `200×128` progressive Monte Carlo GI on release.
+  - **`BD12_GATE` Headroom:** Trimmed to `11,871 B` (`129 B` headroom).
+- **`TF12-v3` 1.58-Bit Ternary BitNet Autonomous Agent (`771,200` params → `3,232 B` `wasm32` `v128` SIMD, zero `rustc`):**
   - Scaled from `264K` Q4 (`TF12-v2`) to **`4L, D=128, 8Hq/2Hkv` (4:1 GQA), RoPE, Pre-RMSNorm, SwiGLU, KV-Cache, 1.58-bit Ternary BitNet (`{-1, 0, +1}` packed 4 trits/byte) + 256-Vocab BPE (`771,200` params)** in `241,408 B` across **`20` native `K12F v3` SHA-256 binary shards** (2.91x more params in only 1.56x the bytes!).
   - Verified **`36/36 (100.0%)` exact match** across all 36 K12 multi-domain tool/reasoning prompts with **`cos = 0.99847`** logit parity vs PyTorch FP32-STE at **`1,184 BPE tok/s`** in Node V8!
   - Live closed-loop execution in **https://k12.beto.group/app/lab/** now dispatches `TR12_REGIME`, `TR12_VOL`, `TR12_PORT`, `TR12_DESK`, `SG12_COMP`, `SG12_NOCA`, `S3D12_CAD`, `S3D12_SIM`, `S3D12_REN`, `FG12`, `DX12`, `MG12`, and `PAY12`.
