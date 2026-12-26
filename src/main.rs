@@ -1,31 +1,25 @@
 //! K12 Pure-Grid Microkernel (`k12_pure` v2) — ZERO domain logic, ZERO external crates, ZERO Cargo.
 //! Stage-0 bootstrap compiled directly via `rustc` (binary default, library with `--cfg k12_lib`).
 //! Delegates portable VM execution to `vm.rs` and OS I/O to `host.rs`.
-
 #[cfg_attr(k12_lib, allow(dead_code))]
 mod vm;
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg_attr(k12_lib, allow(dead_code))]
 mod host;
-
 #[cfg(all(k12_lib, target_arch = "wasm32"))]
 mod wasm_abi {
     use std::cell::RefCell;
     use std::collections::BTreeMap;
-
     use crate::vm::{json_parse, GridFabric, GridVal};
-
     struct WasmState {
         fab: Option<GridFabric>,
         last_out: Vec<u8>,
     }
-
     thread_local! {
         static STATE: RefCell<WasmState> = const {
             RefCell::new(WasmState { fab: None, last_out: Vec::new() })
         };
     }
-
     fn set_out(bytes: Vec<u8>) -> *const u8 {
         STATE.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -33,7 +27,6 @@ mod wasm_abi {
             st.last_out.as_ptr()
         })
     }
-
     fn set_err(msg: &str) -> *const u8 {
         let mut m = BTreeMap::new();
         m.insert("status".into(), GridVal::Int(500));
@@ -44,7 +37,6 @@ mod wasm_abi {
         m.insert("body".into(), GridVal::Str(GridVal::map(body).to_json()));
         set_out(GridVal::map(m).to_json().into_bytes())
     }
-
     #[no_mangle]
     pub extern "C" fn k12_alloc(len: usize) -> *mut u8 {
         let mut v = Vec::<u8>::with_capacity(len);
@@ -52,7 +44,6 @@ mod wasm_abi {
         std::mem::forget(v);
         p
     }
-
     #[no_mangle]
     pub extern "C" fn k12_free(ptr: *mut u8, len: usize) {
         if !ptr.is_null() && len > 0 {
@@ -61,12 +52,10 @@ mod wasm_abi {
             }
         }
     }
-
     #[no_mangle]
     pub extern "C" fn k12_last_len() -> usize {
         STATE.with(|cell| cell.borrow().last_out.len())
     }
-
     #[no_mangle]
     pub extern "C" fn k12_load_fabric(ptr: *const u8, len: usize) -> i32 {
         if ptr.is_null() || len == 0 {
@@ -90,7 +79,6 @@ mod wasm_abi {
             }
         }
     }
-
     #[no_mangle]
     pub extern "C" fn k12_handle_http(ptr: *const u8, len: usize) -> *const u8 {
         if ptr.is_null() || len == 0 {
@@ -112,7 +100,6 @@ mod wasm_abi {
         req_map.entry("headers".into()).or_insert_with(|| GridVal::map(BTreeMap::new()));
         req_map.entry("body".into()).or_insert_with(|| GridVal::Str(String::new()));
         req_map.entry("transport".into()).or_insert_with(|| GridVal::Str("wasm_local".into()));
-
         STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             let Some(fab) = st.fab.as_mut() else {
@@ -158,7 +145,6 @@ mod wasm_abi {
             st.last_out.as_ptr()
         })
     }
-
     #[no_mangle]
     pub extern "C" fn k12_call_grid(ptr: *const u8, len: usize) -> *const u8 {
         if ptr.is_null() || len == 0 {
@@ -198,7 +184,6 @@ mod wasm_abi {
             st.last_out.as_ptr()
         })
     }
-
     #[no_mangle]
     pub extern "C" fn k12_pack_fabric() -> *const u8 {
         STATE.with(|cell| {
@@ -212,7 +197,6 @@ mod wasm_abi {
         })
     }
 }
-
 #[cfg(all(k12_lib, not(target_arch = "wasm32")))]
 mod mobile_ffi {
     use std::collections::BTreeMap;
@@ -221,42 +205,34 @@ mod mobile_ffi {
     use std::path::Path;
     use std::sync::atomic::{AtomicI32, Ordering};
     use std::sync::{Mutex, OnceLock};
-
     use crate::host;
     use crate::vm::{json_parse, GridFabric, GridVal};
-
     static FABRIC: OnceLock<Mutex<Option<GridFabric>>> = OnceLock::new();
     static SERVER_PORT: AtomicI32 = AtomicI32::new(0);
-
     fn fabric_slot() -> &'static Mutex<Option<GridFabric>> {
         FABRIC.get_or_init(|| Mutex::new(None))
     }
-
     fn to_c_ptr(s: String) -> *mut c_char {
         CString::new(s)
             .unwrap_or_else(|_| CString::new("{\"ok\":false,\"error\":\"nul_byte\"}").unwrap())
             .into_raw()
     }
-
     fn from_c_str(ptr: *const c_char) -> Option<String> {
         if ptr.is_null() {
             return None;
         }
         unsafe { CStr::from_ptr(ptr).to_str().ok().map(|s| s.to_string()) }
     }
-
     fn err_json(msg: &str) -> String {
         let mut m = BTreeMap::new();
         m.insert("ok".into(), GridVal::Bool(false));
         m.insert("error".into(), GridVal::Str(msg.to_string()));
         GridVal::map(m).to_json()
     }
-
     #[no_mangle]
     pub extern "C" fn k12_pure_version() -> *const c_char {
         c"k12-pure-v0.5.4-arm64".as_ptr()
     }
-
     #[no_mangle]
     pub extern "C" fn k12_pure_init(cold_path: *const c_char) -> i32 {
         let Some(p) = from_c_str(cold_path) else {
@@ -273,7 +249,6 @@ mod mobile_ffi {
             Err(_) => -1,
         }
     }
-
     #[no_mangle]
     pub extern "C" fn k12_pure_start_server(port: u16, cold_path: *const c_char) -> i32 {
         let existing = SERVER_PORT.load(Ordering::SeqCst);
@@ -315,7 +290,6 @@ mod mobile_ffi {
         }
         bound
     }
-
     #[no_mangle]
     pub extern "C" fn k12_pure_http(req_json: *const c_char) -> *mut c_char {
         let Some(raw) = from_c_str(req_json) else {
@@ -332,7 +306,6 @@ mod mobile_ffi {
         req_map.entry("headers".into()).or_insert_with(|| GridVal::map(BTreeMap::new()));
         req_map.entry("body".into()).or_insert_with(|| GridVal::Str(String::new()));
         req_map.entry("transport".into()).or_insert_with(|| GridVal::Str("native_local".into()));
-
         let Ok(mut guard) = fabric_slot().lock() else {
             return to_c_ptr(err_json("lock_error"));
         };
@@ -371,7 +344,6 @@ mod mobile_ffi {
         };
         to_c_ptr(out)
     }
-
     #[no_mangle]
     pub extern "C" fn k12_pure_chat(prompt: *const c_char) -> *mut c_char {
         let p = from_c_str(prompt).unwrap_or_default();
@@ -392,7 +364,6 @@ mod mobile_ffi {
         };
         to_c_ptr(out)
     }
-
     #[no_mangle]
     pub extern "C" fn k12_pure_provenance() -> *mut c_char {
         let Ok(mut guard) = fabric_slot().lock() else {
@@ -407,17 +378,14 @@ mod mobile_ffi {
         };
         to_c_ptr(out)
     }
-
     #[no_mangle]
     pub extern "C" fn k12_pure_set_fetch_cb(cb: Option<host::NativeFetchCb>) {
         host::set_native_fetch_cb(cb);
     }
-
     #[no_mangle]
     pub extern "C" fn k12_pure_set_stream_cb(cb: Option<host::NativeStreamCb>) {
         host::set_native_stream_cb(cb);
     }
-
     #[no_mangle]
     pub extern "C" fn k12_pure_free_str(ptr: *mut c_char) {
         if !ptr.is_null() {
@@ -427,7 +395,6 @@ mod mobile_ffi {
         }
     }
 }
-
 #[cfg(not(k12_lib))]
 fn parse_cli_arg(s: &str) -> crate::vm::GridVal {
     let t = s.trim();
@@ -441,7 +408,6 @@ fn parse_cli_arg(s: &str) -> crate::vm::GridVal {
     else if let Ok(f) = t.parse::<f64>() { crate::vm::GridVal::Float(f) }
     else { crate::vm::GridVal::Str(t.to_string()) }
 }
-
 #[cfg(not(k12_lib))]
 fn safe_relpath(rel: &str) -> bool {
     if rel.is_empty() || rel.starts_with('/') || rel.starts_with('\\') || rel.contains('\0') {
@@ -454,17 +420,14 @@ fn safe_relpath(rel: &str) -> bool {
     }
     true
 }
-
 #[cfg(not(k12_lib))]
 fn main() {
     use std::fs;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::path::{Path, PathBuf};
-
     use crate::host::{default_cold_path, handle_http_io, serve_loop, serve_with_tls_plugin};
     use crate::vm::{GridFabric, GridVal};
-
     let args: Vec<String> = std::env::args().collect();
     let cmd = args.get(1).map(|s| s.as_str()).unwrap_or("--verify-all");
     match cmd {
@@ -548,9 +511,19 @@ fn main() {
             let mut rel = match GridFabric::load_fabric(&packed) { Ok(r) => r, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
             let rep2 = rel.verify_all();
             let ok = rep.ok && rep2.ok;
-            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v2.6\",\"k12f_ver\":5,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
+            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.0\",\"k12f_ver\":5,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
                 ok, rep.grids, fab.blobs.len(), rep.passed, rep.failed, rep2.passed, rep2.failed, rep.raw_total_bytes, rep.max_capsule_bytes, packed.len(), fab.lexicon.stats_val().to_json(), fab.word_lexicon.stats_val().to_json());
             if !ok { eprintln!("FAILURES: {:?} {:?}", rep.failures, rep2.failures); std::process::exit(1); }
+        }
+        "--verify-grids" => {
+            let Some(csv) = args.get(2) else { eprintln!("Usage: k12_pure --verify-grids <CSV> [cold]"); std::process::exit(2); };
+            let p = args.get(3).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let ids: Vec<String> = csv.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+            let rep = fab.verify_grids(&ids);
+            let fj: Vec<String> = rep.failures.iter().map(|s| GridVal::Str(s.clone()).to_json()).collect();
+            println!("{{\"ok\":{},\"grids\":{},\"passed\":{},\"failed\":{},\"failures\":[{}]}}", rep.ok, rep.grids, rep.passed, rep.failed, fj.join(","));
+            if !rep.ok { std::process::exit(1); }
         }
         "--show" => {
             let Some(gid) = args.get(2) else { eprintln!("Usage: k12_pure --show <GRID> [cold]"); std::process::exit(2); };
@@ -761,7 +734,6 @@ fn main() {
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -842,7 +814,7 @@ mod tests {
         fab.call_grid("ST1", "bump", &[]).expect("bump");
         assert_eq!(fab.call_grid("ST1", "val", &[]).unwrap().as_i64(), 100);
         let packed = fab.pack_fabric();
-        assert_eq!(u16::from_le_bytes([packed[4], packed[5]]), 2);
+        assert_eq!(u16::from_le_bytes([packed[4], packed[5]]), 5);
         let mut rel = GridFabric::load_fabric(&packed).expect("v2 reload");
         assert_eq!(rel.call_grid("ST1", "val", &[]).unwrap().as_i64(), 100, "binary state lost");
         assert_eq!(rel.call_grid("ST1", "wid_str", &[]).unwrap().as_str_owned(), "quantum_grid", "word lexicon lost");
@@ -865,11 +837,11 @@ mod tests {
         assert_eq!(fab.call_grid("WI1", "probe", &[GridVal::Str("bm25_tok".into())]).unwrap().as_i64(), wid);
         assert_eq!(fab.call_grid("WI1", "getw", &[GridVal::Int(wid)]).unwrap().as_str_owned(), "bm25_tok");
 
-        fab.apply_op(OpId::GridMapPut, &[GridVal::Str("WI1".into()), GridVal::Str("m".into()), GridVal::Str("a".into()), GridVal::Int(7)], 0).unwrap();
-        assert_eq!(fab.apply_op(OpId::GridMapGet, &[GridVal::Str("WI1".into()), GridVal::Str("m".into()), GridVal::Str("a".into())], 0).unwrap().as_i64(), 7);
-        assert!(matches!(fab.apply_op(OpId::GridMapGet, &[GridVal::Str("WI1".into()), GridVal::Str("m".into()), GridVal::Str("miss".into())], 0).unwrap(), GridVal::Null));
-        fab.apply_op(OpId::GridMapPut2, &[GridVal::Str("WI1".into()), GridVal::Str("p".into()), GridVal::Str("w1".into()), GridVal::Str("d1".into()), GridVal::Int(3)], 0).unwrap();
-        let inner = fab.apply_op(OpId::GridMapGet, &[GridVal::Str("WI1".into()), GridVal::Str("p".into()), GridVal::Str("w1".into())], 0).unwrap();
+        fab.apply_op(OpId::GridMapPut, vec![GridVal::Str("WI1".into()), GridVal::Str("m".into()), GridVal::Str("a".into()), GridVal::Int(7)], 0).unwrap();
+        assert_eq!(fab.apply_op(OpId::GridMapGet, vec![GridVal::Str("WI1".into()), GridVal::Str("m".into()), GridVal::Str("a".into())], 0).unwrap().as_i64(), 7);
+        assert!(matches!(fab.apply_op(OpId::GridMapGet, vec![GridVal::Str("WI1".into()), GridVal::Str("m".into()), GridVal::Str("miss".into())], 0).unwrap(), GridVal::Null));
+        fab.apply_op(OpId::GridMapPut2, vec![GridVal::Str("WI1".into()), GridVal::Str("p".into()), GridVal::Str("w1".into()), GridVal::Str("d1".into()), GridVal::Int(3)], 0).unwrap();
+        let inner = fab.apply_op(OpId::GridMapGet, vec![GridVal::Str("WI1".into()), GridVal::Str("p".into()), GridVal::Str("w1".into())], 0).unwrap();
         assert_eq!(inner.to_json(), "{\"d1\":3}");
     }
 
@@ -905,9 +877,9 @@ mod tests {
         let mut fab = GridFabric::default();
         fab.cold_path = Some(path.clone());
         fab.define_grid_atomic("DEL1", 1, "(grid \"DEL1\" (sphere 1) (fn v () 9) (test \"ok\" (== (v) 9)))").unwrap();
-        let miss = fab.apply_op(OpId::GridDelete, &[GridVal::Str("NOPE".into())], 0).unwrap();
+        let miss = fab.apply_op(OpId::GridDelete, vec![GridVal::Str("NOPE".into())], 0).unwrap();
         assert_eq!(miss.to_json(), "{\"error\":\"grid not found: NOPE\",\"ok\":false}");
-        let ok = fab.apply_op(OpId::GridDelete, &[GridVal::Str("DEL1".into())], 0).unwrap();
+        let ok = fab.apply_op(OpId::GridDelete, vec![GridVal::Str("DEL1".into())], 0).unwrap();
         assert_eq!(ok.to_json(), "{\"deleted\":\"DEL1\",\"ok\":true}");
         assert!(fab.grids.get("DEL1").is_none());
         let rel = GridFabric::open_cold(&path).unwrap();

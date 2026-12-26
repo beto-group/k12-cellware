@@ -2,8 +2,8 @@
 
 **Author:** BETO GROUP LLC (d/b/a BETO.GROUP) — https://k12.beto.group/  
 **Date:** December 26, 2026  
-**Version:** 3.2 (Unified Phase I + Phase II Architecture Paper — `v2.10.0`)  
-**Repository:** https://github.com/beto-group/k12-cellware (`v2.10.0`)  
+**Version:** 4.0 (Unified Phase I + Phase II Architecture Paper — `v3.0.0`)  
+**Repository:** https://github.com/beto-group/k12-cellware (`v3.0.0`)  
 **Terms & License:** https://k12.beto.group/terms (`LICENSE.md`, Terms v8)
 
 ---
@@ -361,3 +361,42 @@ In `v1.4.0`, K12 Cellware achieved **Stage-1 Self-Hosting**:
   - `ML12` adds topological wave DAG scheduling with cycle detection, `MS12` disjoint slice planning, and local-first lane routing (`k12_local` zero-token fast-path vs `quick`/`deep`/`ultrabrain`).
 - **Authorized-Scope Defensive Cyber Lab (`CY12` `2,659 B`):** Strictly defensive posture/header/DLP/dependency auditor locked by an explicit `authorized_scopes` allowlist (`403` on unauthorized targets) with `ML12` remediation DAGs and `HHJ12_T` deception status board.
 - **Verification (`v2.10.0`):** `174` cells, `30` shards, `554 × 2 = 1,108` tests, `BD12_PURE 61/61`, `QA12 JS syntax 8/8 + 0 missing DOM IDs`, `28/28` live HTTPS routes (`v2.10.0` parity across `/`, `/paper`, `/app/lab/`, `/app/3d/`), `K12F v5` `1.47 MB`.
+
+---
+
+## Appendix AA: `v3.0.0` — Fast Stage-0 VM, Parallel Grid Gate, 3-Year Quant Audit, Live Peer Mesh, `TF12-v6` Pretraining & `FX12` Interlink Graph
+
+`v3.0.0` consolidates four engineering/research pillars alongside two systemic workflow upgrades (`FX12` single-source live facts/vocab/skill graph and the parallel single-process fast test gate) across **`178` executable `<= 12,000 B` cells** (`3,351` non-test Stage-0 LOC, `K12F v5` `1.48 MB` / `1,550,108 B`, `53.21x` source-lexicon dedup, `306.54x` word-lexicon dedup).
+
+### AA.1 Stage-0 v3.0 VM & Grid-Native Fast Test Suite
+- **VM execution fast-paths (`src/vm.rs`):** Reusable closure frames (`run_cl`/`cl_frame`) across `Map`/`Filter`/`Fold`/`Any`/`All` (moving `acc` in `Fold` for in-place `Arc::make_mut` when `strong_count == 1`) plus zero-`Vec` fast-paths for `Not`, `Len`, `Add`/`Sub`/`Mul`, comparisons, `Get`, `Has`, `Push`, `Set`.
+- **Parallel test runner (`verify_grids` + `--verify-grids`):** Pre-compiles every grid AST once, clones read-only `GridFabric` handles (`cold_path = None`) across `std::thread::scope` workers (up to 8 threads), sorts failures deterministically, and compiles cleanly to `wasm32` (`#[cfg(not(target_arch = "wasm32"))]`).
+- **Single-process gate consolidation (`BD12_PURE_C`, `QA12::js-bundle`, `BD12_GATE_B::wasm-bundle`):** Eliminated `~65+` redundant cold-boot `k12_pure` subprocess spawns, duplicate `BM12` runs, and 12 separate Node V8 launches by folding read-only checks into `BD12_PURE_C`, bundling all 8 JS + 3 HTML payloads in one `QA12::js-bundle` call, and bundling all 7 WASM test binaries in one `BD12_GATE_B::wasm-bundle` call.
+- **Measured before/after timings (Apple Silicon):**
+  - Full `BD12 verify-release`: **`15.40 s → 7.50 s` (`2.05×` faster)** while increasing pure-grid checks from `61/61` → **`80/80`** and total capsule tests from `554×2` → **`558×2 = 1,116`**.
+  - `QA12 verify-js-syntax` (8 JS bundles + 6 DOM-ID pairs): **`1,354.9 ms → 151.1 ms` (`8.97×` faster)**.
+  - `--verify-all` (two full passes + LZ4 repack + reload): **`2,532.4 ms → 1,754.5 ms` (`1.44×` faster)**.
+  - `QA12 verify-fast` (`--verify-grids` single pass): **`797.0 ms`** (`516/516` tests across `173` grids). *Honest limit:* `affected-grids` reverse-conduit closure reaches `173/178` grids for hub cells like `FX12` that feed `BD12_PURE_B → BD12_PURE → BD12 → AD12`.
+  - `BD12_PURE` single-process verifier: **`80/80`** in **`709.3 ms`**; `LB12_CHAT run-250`: `250/250` in **`197.3 ms`**; `LB12_B run-chat-eval`: `100/100` in **`158.1 ms`**.
+
+### AA.2 `TR12_ALPHA` 3-Year Hourly Walk-Forward & Block-Permutation Audit (Paper-Only)
+- **Dataset:** `26,280` aligned 1-hour public Binance Vision bars (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `PAXGUSDT`, zero keys), strictly causal 80/20 split (`dev = 21,024`, **`oos = 5,255` bars**, `2026-05-21` to `2026-12-26`), `10 bps` round-trip fee, 5-fold walk-forward, `1,000`-trial 24-hour block-shuffle permutation test:
+  - `ew_buy_hold`: `ret = -26.86%`, `sharpe = -0.996`, `mdd = 45.52%`, `trades = 4`
+  - `tr12_alpha_rot_14d`: `ret = -21.76%`, `sharpe = -0.884`, `mdd = 35.28%`, `trades = 44`, `fp12_block_p = 0.775`, `wf5_pos = 2/5`
+  - `tr12_alpha_rot_30d`: `ret = +5.01%`, `sharpe = +0.410`, `mdd = 16.09%`, `trades = 20`, `fp12_block_p = 0.368`
+  - `dual_ema_vol15`: `ret = +1.50%`, `sharpe = +0.372`, `mdd = 4.72%`, `trades = 67`, `fp12_block_p = 0.382`, `wf5_pos = 4/5` (`[+8.48, +1.55, +12.89, -1.54, +2.11]%`)
+- **Honest verdict:** Because `fp12_block_p = 0.368–0.382 > 0.01`, no strategy clears statistical significance vs chance block-shuffles; `TR12_ALPHA` remains strictly **`paper_only: true`** (live orders hard-blocked `403`, zero exchange keys), even though `dual_ema_vol15` (`4.72%` MDD vs `45.52%` B&H) and `rot_30d` (`+5.01%` vs `-26.86%` B&H) markedly reduced drawdown during the 2026 OOS selloff.
+
+### AA.3 `MS12_PEER` Authenticated Multi-Node Mesh Daemon
+- Bounded 16-peer / 16-job coordinator (`Sphere 8`, `/api/mesh/{peers,register,job,submit,demo}`) over `FP12` mathematically disjoint Feistel slices and `XS12::entry-digest` per-slice integrity authentication.
+- Tampered slice payloads are hard-blocked with **`HTTP 403` (`xs12_tamper_detected`)**; genuine receipts merge into an order-independent `global_xs12_seal` (`MS12::merge-receipts`). Verified live across two heterogeneous nodes (`mac-arm64` ↔ `vps-x86_64`) against `https://k12.beto.group`.
+
+### AA.4 `TF12-v6` Real-Corpus BitNet-1.58 Pretraining & Sleep VQ-64 A/B (Tesla T4)
+- **Setup:** Real TinyStories (`tinystories_val`, fresh `V=1,024` BPE with `768` merges, `884,499` unique train tokens, `81,538` val tokens), exact `10,228,608`-param `6L D=384 12Hq/4Hkv FFN=1024 V=1024` BitNet-1.58 + `HQ12` `FWHT-4` LM-head trained for `1,200` steps (`4,915,200` tokens seen, `194.5 s` on Tesla T4), exported into **`246` `<= 12,288 B` SHA-256 shards (`3,010,816 B`, `0` SHA-256 mismatches)** served at `/api/tf12/v6/{status,wasm,manifest,bpe,shard/*}`:
+  - **`TF12-v6-Base`:** `val_ppl = 12.908`, `k12_qa = 31.25% (5/16)`, `unseen_reason = 3.12% (2/64)`
+  - **`TF12-v6-VQ64` (Sleep K=64 on Layer 3 + 300 VQ-ST steps, `gate_tanh = 0.1024`):** **`val_ppl = 12.748` (`-0.16` better held-out text PPL)**, `k12_qa = 31.25% (5/16)`, `unseen_reason = 1.56% (1/64)`
+- **Honest trade-offs:** Sleep VQ-64 improved held-out real-text perplexity, while (a) `k12_qa` suffered mode collapse on under-sampled K12 QA strings (~6% of tokens vs ~94% TinyStories) and (b) single-pass residual VQ did *not* improve modular arithmetic without multi-cycle `BG12`-gated recurrence. Post-pretraining SFT/replay and multi-cycle recurrence remain open `v3.1` experiments.
+
+### AA.5 `FX12` Live Facts, Canonical Vocab & Skill Interlink Graph
+- Fixed `SK12_A::add-skill` persistence (`(grid-save)`), restoring all `20` legacy extra skills alongside the `8` canonical `v2.9–v3.0` skills (**`75` persisted skills**).
+- **`FX12` (`Sphere 5`, `/api/facts`, `/api/facts/lookup`):** Computes live cross-grid facts directly from `BD12::version`, `(len (grid-ids))`, `(len (blob-list))`, `SK12_A::count-skills`, `PV12::fabric-dna`, `BG12`, `TR12_ALPHA`, `TF12_V6`, `SL12`, and `MS12_PEER`; renders `{{key}}` templates; and verifies 10 canonical concept entries against real `grid-meta` + `SK12_A::find-skill` + `WT12::backlinks`. Paired with dynamic `BD12_GATE_B` (`passed === total`), dynamic `LD12_PAPER`, and dynamic `QA12` (`ver_valid`, `jsList.length`, `$CNT/$TOT` across `32/32` routes).
