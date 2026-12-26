@@ -3,7 +3,7 @@
 **Author:** BETO GROUP LLC (d/b/a BETO.GROUP) — https://k12.beto.group/  
 **Date:** December 26, 2026  
 **Version:** 2.0 (Unified Phase I + Phase II Architecture Paper)  
-**Repository:** https://github.com/beto-group/k12-pure (`v0.6.2`)  
+**Repository:** https://github.com/beto-group/k12-pure (`v0.7.0`)  
 **Terms & License:** https://k12.beto.group/terms (`LICENSE.md`, Terms v8)
 
 ---
@@ -96,8 +96,8 @@ All **`99` executable grids** map across all **`12/12` Kathara spheres** (`D1`�
 - **`--pack-public`:** Produces sanitized redistributable cold stores stripping secret/token/key fields while disabling lease enforcement on the exported copy.
 - **`refresh_if_stale()`:** Atomic `mv` updates to `k12_cold.k12f` trigger automatic in-process reload with **`0s` downtime**.
 
-### 4.3 Pure-Grid Rust Compiler (`RS12`, `RS12_CHK`, `RS12_B`)
-Without invoking `rustc`, the pure-grid compiler parses Rust-subset functions, performs ownership/immutability/borrow checking (`RS12_CHK`), supports `while` loops, linear memory (`mem_load`/`mem_store`), and bitwise operators (`&`, `|`, `^`, `<<`, `>>`), and emits verified binaries for **`wasm32`**, **`aarch64`**, **`rv32i`**, and **`k12` capsules**. Generated `wasm32` modules execute directly in Node/browser WASM (verified: `fib(10) = 55`, `mem_sum(5) = 15`, `pick(6, 5) = 37`, `pick(2, 3) = 5`).
+### 4.3 Pure-Grid Rust Compiler (`RS12`, `RS12_CHK`, `RS12_MOD`, `RS12_B`)
+Without invoking `rustc`, the pure-grid compiler parses Rust-subset functions, performs ownership/immutability/borrow checking (`RS12_CHK`), supports `while` loops, linear memory (`mem_load`/`mem_store`), byte memory (`mem_load8`/`mem_store8`), multi-function cross-calls (`RS12_MOD`), and bitwise operators (`&`, `|`, `^`, `<<`, `>>`), and emits verified binaries for **`wasm32`**, **`aarch64`**, **`rv32i`**, and **`k12` capsules**. Generated `wasm32` modules execute directly in Node/browser WASM (verified: `fib(10) = 55`, `mem_sum(5) = 15`, `pick(6,5) = 37`, `b_echo(255) = 255`, and a 2-function byte-stream tokenizer `is_ws` + `count_tokens` in `188 B` WASM returning `6` on `"(grid A (fn x () 1))"`), also runnable interactively in the `/app/` Compile Playground (`PW12_APP`).
 
 ### 4.4 `LM12`, Installable Cartridges (`CT12`) & Blind Receipts (`LB12`)
 - **`LM12` On-Device Generator:** Compact grounded word-transition generator (`186` docs, `2,490` vocab, `4,005` transitions, `zero_vps: true`) tuned for deterministic local recall with explicit out-of-domain abstention.
@@ -136,21 +136,20 @@ Without invoking `rustc`, the pure-grid compiler parses Rust-subset functions, p
 | `AT12` + `CM8` (`www.beto.group`) | React Bundle Sharding | **`267,576 B` → `88,275 B`** (`2.64 bpc`) | `9` shards, all `<= 12,288 B` |
 | `WG12` (`www.beto.group`) | Legal/FAQ/Deck Corpus | **`247,918 B` → `100,310 B`** (`3.24 bpc`) | `10` shards, all `<= 12,288 B` |
 
-### 5.3 Phase II Results (`k12-pure v0.6.2`)
+### 5.3 Phase II Results (`K12 Gridware / k12-pure v0.7.0`)
 
 | Subsystem / Metric | Result | Verification |
 |---|---|---|
 | Stage-0 Host Kernel | **`3,118` non-test LOC** (`main.rs`: `726`) | Bare `rustc`, `0` Cargo / `lib.rs` / `.sh` / Python |
-| Executable Grid Capsules | **`99` grids across `12/12` spheres** | Max `11,859 B`, `near_cap_count: 0` |
-| `K12F v2` Cold Store | **`2.39 MB`** single file | Word dedup **`220.5x`**, source dedup **`44.4x`** |
+| Executable Grid Capsules | **`102` grids across `12/12` spheres** | Max `11,859 B`, `near_cap_count: 0` |
 | Browser VM (`k12_vm.wasm`) | **`274,736 B` (`274 KB`)** | `no_std`, offline `CacheStorage`, `0` deps |
-| Canonical Unit + Reload Tests | **`453/453` + `453/453`** (`0` failed) | `BD12 verify-release` Step 1 |
-| `AD12` Graph Integrity | **`ok: true`** (`0` broken/orphans/undeclared) | `wt12_synced=true`, `xj12_synced=true` |
 | `BM12` Regression Suite | **`87/87 (100%)`** | `BD12 verify-release` Step 3 |
-| `LB12` Blind Eval (`5` suites) | **`15/15 (100%)`, `leakage_blocked: 0`** | SHA-256 `BlindEvalReceipt` |
+| `LB12` + `LB12_B` Blind Eval | **`93/100 (93%)`, `leakage_blocked: 0`** | `math: 30/30`, `rs12: 15/15`, `lm12: 15/15`, `chat: 10/10`, `sec: 14/15`, `nn12: 9/15` |
+| `LB12_B:run-chat-eval` | **`98/100 (98%)`, `provenance_leaks: 0`** | `math: 26/26`, `rs12: 12/12`, `chat: 10/10`, `docs_lm: 11/12`, `abstain: 19/20`, `adv: 20/20` |
 | `PV12` Blind Watermark | **`60/60` bits (`5/5` spots)** | Re-verified post-edit |
-| `RS12_B` Rust → `wasm32` | **`fib(10)=55`, `mem_sum(5)=15`, `pick(6,5)=37`** | Executed in Node WASM |
-| Public Web Pages (`k12.beto.group`) | **`<= 12,288 B` per origin response** | `/`, `/paper`, `/app/`, `/terms` |
+| `RS12_MOD` Rust → `wasm32` | **2-fn tokenizer (`188 B`), `count_tokens=6`** | Executed in Node V8 WASM (`mem_load8` + cross-fn call) |
+| Public Web Pages (`k12.beto.group`) | **`<= 12,288 B` per origin response** | `/`, `/paper`, `/app/`, `/app/k12-app.js`, `/terms` |
+| GitHub Actions CI | **Ubuntu + macOS bare `rustc`** | `.github/workflows/verify.yml` |
 
 ---
 
@@ -194,7 +193,7 @@ Across 22 days of engineering (Dec 5–26, 2026), K12 Gridware progressed from a
 - **Dec 21 (`Sovereign Edge & Consolidation`):** `k12_edge_server` TLS/SNI/`KHTTP/12`, `K3sControlPlaneGrid`, Shamir Ed25519, `VFS12` + `GIT12` (`9.9 GB` → `1.8 GB`), `FD12` sharded social platform, persistent `CL12` `.idx`.
 - **Dec 22–23 (`Sub-12 KB Web & Pure-Grid Pivot`):** `AT12` + continuous `CM8` + `WG12` lossless sharding shipped to https://www.beto.group/ (`<= 12,288 B` per HTTP response); Pure-Grid `k12-pure` bootstrap with zero Cargo, zero `lib.rs`, zero `.sh`, zero Python; `K12F v2` cold store and `274 KB` `no_std` `k12_vm.wasm`.
 - **Dec 24–25 (`Compiler, Provenance, Defense & Initial Public Release`):** `RS12` → `RS12_CHK` + `RS12_B` (borrow check, `while` loops, linear memory, bitwise ops → `wasm32`), `LM12` grounded generator, `CT12` cartridges, `LB12` 5-suite blind eval (`15/15`), `PV12` `60/60` blind weight-parity watermark, `HHJ12` + `HHJ12_W` non-banning adaptive defense + sector micro-work handshake, `k12.beto.group` cut over to 100% Pure-Grid `:8092`, public `k12-pure v0.6.0` released on GitHub (no APK/IPA).
-- **Dec 26 (`Cross-Platform Legal Unification & Portal Refinement — v0.6.1 / v0.6.2`):** Unified **Terms v8** across `www.beto.group`, `k12.beto.group`, `os.beto.group`, `agent.beto.group`, and `github.com/beto-group/k12-pure` (`LICENSE.md`), separating `BETO.888` MIT Core Releases from K12 Gridware (`PolyForm-NC-1.0.0` + `ELv2` + `W3C TDMRep`, New Mexico governing law, prospective/patent-defense termination + statutory carve-outs, conspicuous ALL-CAPS disclaimer & liability cap); simplified `k12.beto.group` to a minimal mobile-first BETO.GROUP-styled portal with chat UI withheld until fully tested; published this unified Paper v2.0 (`PAPER.md` / `/paper`).
+- **Dec 26 (`Legal Unification, Portal Refinement & v0.7.0`):** Unified **Terms v8** across `www.beto.group`, `k12.beto.group`, `os.beto.group`, `agent.beto.group`, and `github.com/beto-group/k12-pure` (`LICENSE.md`); simplified `k12.beto.group` to a minimal mobile-first BETO.GROUP-styled portal with chat UI withheld; added `RS12_MOD` multi-function + byte-memory (`mem_load8`/`mem_store8`) WASM compilation, interactive `/app/` Compile Playground (`PW12_APP`), `100`-case `LB12`/`LB12_B` blind eval (`93/100`, `leakage_blocked: 0`), `100`-prompt `run-chat-eval` (`98/100`, `provenance_leaks: 0`), GitHub Actions CI (`verify.yml`), and trademark-safe `K12 Gridware` metadata (`v0.7.0`).
 
 ---
 

@@ -1,0 +1,33 @@
+name: Verify Release Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check toolchain (bare rustc + node, zero Cargo)
+        run: |
+          rustc --version
+          node --version
+
+      - name: Build stage-0 kernel (std-only bare rustc)
+        run: |
+          mkdir -p target/release
+          rustc --edition 2021 --check-cfg 'cfg(k12_lib)' --check-cfg 'cfg(test)' \
+            -C opt-level=3 -C lto=thin -C strip=symbols src/main.rs -o target/release/k12_pure
+
+      - name: Run BD12 verify-release gate
+        run: ./target/release/k12_pure --run BD12 verify-release
+
+      - name: Run 100-prompt offline conversational stress harness
+        run: ./target/release/k12_pure --call LB12_B run-chat-eval --cold ./k12_cold.k12f

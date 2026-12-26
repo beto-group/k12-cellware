@@ -1,9 +1,9 @@
-# Releasing `k12-pure` (`v0.6.2`)
+# Releasing `K12 Gridware` (`k12-pure v0.7.0`)
 
-`k12-pure` is a standalone **Pure-Grid** neuro-symbolic runtime inside one `K12F v2` cold store (`k12_cold.k12f`, **`99` executable `<= 12,000 B` grids**) plus a zero-dependency Stage-0 `rustc` bootstrap (`src/{main,vm,host}.rs`).
+`K12 Gridware` is a standalone **Pure-Grid** neuro-symbolic runtime inside one `K12F v2` cold store (`k12_cold.k12f`, **`102` executable `<= 12,000 B` grids**) plus a zero-dependency Stage-0 `rustc` bootstrap (`src/{main,vm,host}.rs`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, and zero committed mobile source files.**  
-*Initial public release (`v0.6.x`) ships CLI, MCP, Paper v2.0, and WASM sandbox only — no Android APK or iOS IPA artifacts.*
+*Releases (`v0.7.x`) ship CLI, MCP, Paper v2.0, and WASM sandbox only — no Android APK or iOS IPA artifacts.*
 
 ## Bootstrap Stage-0 (Bare `rustc`, Zero Cargo)
 ```bash

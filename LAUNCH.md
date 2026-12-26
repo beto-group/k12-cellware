@@ -1,8 +1,8 @@
-# Launching `k12-pure v0.6.2`
+# Launching `K12 Gridware` (`k12-pure v0.7.0`)
 
-Everything needed to run, verify, integrate, sync, and extend `k12-pure` (`99` executable `<= 12,000 B` grids in one `k12_cold.k12f` + `274 KB` `k12_vm.wasm` + `std`-only bare-`rustc` kernel).
+Everything needed to run, verify, integrate, sync, and extend `K12 Gridware` (`102` executable `<= 12,000 B` grids in one `k12_cold.k12f` + `274 KB` `k12_vm.wasm` + `std`-only bare-`rustc` kernel).
 
-*Initial public release covers CLI, MCP, Paper v2.0, and the non-chat on-device WASM sandbox only (public chat UI and mobile apps are deferred).*
+*Covers CLI, MCP, Paper v2.0, and the non-chat on-device WASM sandbox (`Compile RS12`, `Cartridges`, `Bench`, `Docs`, `Inspect`). Public chat UI and mobile apps remain deferred.*
 
 ## 1. Plug Into Any MCP Client (Claude / Antigravity / Cursor)
 ```json
@@ -35,18 +35,24 @@ You can also paste, validate, install, and export cartridges directly inside htt
 ./target/release/k12_pure --call LM12 train-text "custom domain fact here" 1 true --cold ./k12_cold.k12f
 ```
 
-## 4. Blind Evaluation Receipts (`LB12`)
+## 4. Blind Evaluation Receipts (`LB12` + `LB12_B`)
 ```bash
-./target/release/k12_pure --call LB12 run-blind-eval true --cold ./k12_cold.k12f
+./target/release/k12_pure --call LB12 run-blind-eval true --cold ./k12_cold.k12f   # 100 blind cases
+./target/release/k12_pure --call LB12_B run-chat-eval --cold ./k12_cold.k12f      # 100-prompt chat stress harness
 ./target/release/k12_pure --call LB12 latest-receipt --cold ./k12_cold.k12f
 ```
 
-## 5. Pure-Grid Rust → WASM32 (`RS12` + `RS12_CHK` + `RS12_B`)
+## 5. Pure-Grid Rust → WASM32 (`RS12` + `RS12_CHK` + `RS12_MOD` + `RS12_B`)
 ```bash
+# Single-fn memory loop
 ./target/release/k12_pure --call RS12_B compile-rust \
   'fn mem_sum(n: i64) -> i64 { let mut i = 0; while i < n { mem_store(i * 8, i + 1); i = i + 1; } let mut s = 0; let mut j = 0; while j < n { s = s + mem_load(j * 8); j = j + 1; } s }' wasm32
+
+# Multi-function byte-stream tokenizer (cross-fn call + mem_load8)
+./target/release/k12_pure --call RS12_B compile-rust \
+  'fn is_ws(b: i64) -> i64 { if b == 32 || b == 10 || b == 9 { 1 } else { 0 } } fn count_tokens(n: i64) -> i64 { let mut i = 0; let mut in_t = 0; let mut c = 0; while i < n { let w = is_ws(mem_load8(i)); c = if w == 0 && in_t == 0 { c + 1 } else { c }; in_t = if w == 1 { 0 } else { 1 }; i = i + 1; } c }' wasm32
 ```
-Supports ownership/borrow checks, `while` loops, `mem_load`/`mem_store` linear memory, and bitwise ops (`&`, `|`, `^`, `<<`, `>>`).
+Supports ownership/borrow checks, `while` loops, `mem_load`/`mem_store`, `mem_load8`/`mem_store8`, multi-function cross-calls, and bitwise ops (`&`, `|`, `^`, `<<`, `>>`). Also try it live inside https://k12.beto.group/app/ (`Compile` tab).
 
 ## 6. Two-Node Signed Grid Sync (`MN12` Mesh)
 ```bash
