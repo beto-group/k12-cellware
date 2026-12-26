@@ -53,7 +53,8 @@ jobs:
             CODE=$(curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:18092${p}")
             [ "$CODE" = "200" ] || { echo "FAIL clean-room $p -> HTTP $CODE" >&2; exit 1; }
           done
-          curl -fsS http://127.0.0.1:18092/ | grep -q "v${VER}" || { echo "FAIL clean-room / missing v${VER}" >&2; exit 1; }
+          curl -fsS -H "Host: k12.beto.group" http://127.0.0.1:18092/ | grep -q "v${VER}" || { echo "FAIL clean-room / missing v${VER}" >&2; exit 1; }
+          curl -fsS -H "Host: k12.beto.group" http://127.0.0.1:18092/paper | grep -q "v${VER}" || { echo "FAIL clean-room /paper missing v${VER}" >&2; exit 1; }
           curl -fsS http://127.0.0.1:18092/app/lab/ | grep -q "v${VER}" || { echo "FAIL clean-room /app/lab/ missing v${VER}" >&2; exit 1; }
           curl -fsS http://127.0.0.1:18092/api/provenance | grep -q '"ok":true' || { echo "FAIL clean-room provenance" >&2; exit 1; }
           echo "PASS Clean-room install (v${VER}, 8/8 routes, verify-all OK)"
