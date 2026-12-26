@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v1.5.1)
+# K12 Cellware (`k12-cellware` v1.6.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -10,18 +10,30 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runti
 ## Key Links
 - **Portal:** https://k12.beto.group/
 - **Architecture Paper v3.0 (HTML reader):** https://k12.beto.group/paper · Raw: [PAPER.md](PAPER.md)
-- **Curated On-Device Sandbox (`CH12` Chess, `RS12` S-Expr VM, `Ask K12`, `Cells (CT12)` Marketplace, `IG12`+`QR12` DNA, `VD12` Media, Prism Drift, `RV12` RISC-V):** https://k12.beto.group/app/
+- **Spare-Device Fleet Node (`ND12` — Zero Disk Wipe, Zero Sudo):** https://k12.beto.group/app/node/ · Agent Playbook: [PLAYBOOK.md](PLAYBOOK.md) · https://k12.beto.group/PLAYBOOK.md
+- **Curated On-Device Sandbox (`CH12` ~2050 Elo Chess, `ND12` Fleet Node, `RS12` S-Expr VM, `Ask K12`, `Cells (CT12)` Marketplace, `IG12`+`QR12` DNA, `VD12` Media, Prism Drift, `RV12` RISC-V):** https://k12.beto.group/app/
 - **License & Terms v8:** [LICENSE.md](LICENSE.md) · https://k12.beto.group/terms
 - **Main Site Terms (`BETO.888` MIT Core Releases):** https://www.beto.group/tos
 - **Privacy Policy:** https://www.beto.group/privacy
 
-## Measured Footprint (`v1.5.1`)
-- **Executable capsules:** **`114` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,859 B`, `0` cells over `12,000 B`)
+## 1-Paste Agent Setup — Turn Any Spare Device Into a K12 Node (Zero Disk Wipe)
+Paste this into **Claude Code**, **Codex**, **Cursor**, or **Antigravity** on any Mac, Linux mini-PC, or Raspberry Pi 4/5 (`macos-arm64`, `linux-x86_64`, `linux-arm64`):
+
+```text
+Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.group/PLAYBOOK.md (zero disk wipe, zero sudo required, supports macOS arm64, Linux x86_64, Linux arm64 / Raspberry Pi).
+```
+
+Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.5 MB`) + one cold store (`~2.8 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
+
+## Measured Footprint (`v1.6.0`)
+- **Executable capsules:** **`117` cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,988 B`, `0` cells over `12,000 B`)
 - **Cold store (`k12_cold.k12f`):** **`~2.7 MB`** single file (`>295x` word-lexicon dedup, `~47x` source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`274 KB`** (`no_std`, zero dependencies, runs offline in browser `CacheStorage`)
 - **Stage-0 host kernel (`src/{main,vm,host}.rs`):** **`3,118` non-test LOC**, `std`-only bare `rustc`
 
-## Verified Release Metrics (`v1.5.1`)
+## Verified Release Metrics (`v1.6.0`)
+- **~2050 Elo 2-Cell Pure-Grid Chess (`v1.6.0`, `CH12_EVAL` `5,285 B` + `CH12_ENG` `11,257 B` → `9,821 B` `wasm32`, 32 fns, zero `rustc`):** expanded `RS12_MOD` linear memory to `2 MB` (`32` pages) and added a **65,536-entry Transposition Table**, **Tapered PeSTO MG/EG PSTs + Pawn Structure + Bishop Pair + Open Rooks + King Shield + Mop-Up**, **Iterative Deepening (Depth 1–8)**, **Null-Move Pruning**, **PVS**, **LMR**, **Killers**, **History Heuristic**, and **Check Extensions**. Head-to-head gauntlet at Depth 6 (`~60–94 ms/move`, identical `- -` FEN rules): **`5W-1D-0L (91.7%)`** vs `CH12 v1.5.1`, **`2W-2D-0L (75%)`** vs **Stockfish 19 (`1900 Elo`)**, **`3W-0D-1L (75%)`** vs **Fairy-Stockfish 14 (`1900 Elo`)**, **`3W-0D-1L (75%)`** vs **GNU Chess 6.3.0 (`depth 3`)**, **`1W-1D-2L (37.5%)`** vs **Stockfish 19 (`2100 Elo`)**, and **`1W-1D-2L (37.5%)`** vs **Leela Chess Zero 0.32.1 (Apple M1 Pro Metal `1`-node net)** — **~`2020–2060 Elo`** in `9.8 KB` WASM!
+- **K12 Spare-Device Fleet Node (`v1.6.0`, `ND12` + `ND12_UI` + `PLAYBOOK.md` + `linux-arm64` CI):** serves `/app/node/`, `/PLAYBOOK.md`, `/api/node/status`, and lease-gated `POST /api/node/exec` directly from `k12_cold.k12f`, plus official `linux-arm64` (Raspberry Pi 4/5 / ARM64) prebuilt release binaries alongside `linux-x86_64` and `macos-arm64`.
 - **Smarter Non-Repetitive Chess AI + High-Contrast Pieces (`v1.5.1`, `CH12_ENG` + `CH12_UI` + `CH12_JS`):** upgraded `CH12_ENG` (`10,089 B` → `5,451 B` `wasm32`, 24 Rust fns compiled purely by `RS12_MOD`) with **4-ply capture quiescence search** (`qsearch`), **MVV-LVA move ordering**, **piece-square + king-safety evaluation**, **64-ply board-hash anti-repetition + anti-shuffle**, and **seeded opening variety** (30-ply Depth-3 arena verified `0` repetitions at `5 ms/move` across varied `e4`/`d4`/`Nf3`/`Nc3` openings). Upgraded `/app/chess/` with crisp high-contrast `#e4e4e7`/`#64748b` squares, solid ivory White vs obsidian Black Staunton SVGs with inner detail strokes, and live `WHITE`/`BLACK` player turn indicators.
 - **10x `RS12` Pure-Grid Compiler + Full Lucide Chess Controls + Network-First SW (`v1.5.0`):** replaced 9-level fixed-fold descent + O(N²) char-loop lexing in `RS12` (`10,345 B`) with Pratt precedence climbing and native-`replace` lexing (zero `.rs` edits) — cutting `CH12_ENG` compile time **`9,244 ms -> 1,050 ms` (~8.8x faster)**, `VM12` compile time **`11,090 ms -> 901 ms` (~12.3x faster)**, browser-WASM live recompile to **`1,551 ms`**, and full `BD12 verify-release` to **`58s`** (`476/476` tests). Fixed `PW12` Service Worker stale `.js`/`.k12f`/`?v=` caching, and split Chess into `CH12_UI` (`8,162 B`) + `CH12_JS` (`10,713 B`, served at `/app/chess/app.js?v=<sha8>`) restoring all Lucide-icon controls (**New, Undo, Hint, Flip, Switch Side White/Black, AI On / 2P Local, Bot vs Bot Arena, Depth 1–4, Recompile**) on an equal-tile 8×8 board with vector Staunton SVG pieces.
 - **`BD12 verify-release`:** **`RELEASE_GATE=PASS (100% ZERO-PYTHON)`** (CI verified on Ubuntu & macOS via [verify.yml](.github/workflows/verify.yml); `v0.7.1` fixed Bash 5.2 escaped-quote matching in `BD12_GATE`)
@@ -51,8 +63,13 @@ chmod +x k12-cellware-macos-arm64 && ./k12-cellware-macos-arm64 --verify-all ./k
 
 # Linux (x86_64)
 curl -fsSLO https://github.com/beto-group/k12-cellware/releases/latest/download/k12-cellware-linux-x86_64
-curl -fsSLO https://github.com/beto-group/k12-cellware/releases/latest/download/k12_cold.k12f
+curl -fsSLO https://raw.githubusercontent.com/beto-group/k12-cellware/main/k12_cold.k12f
 chmod +x k12-cellware-linux-x86_64 && ./k12-cellware-linux-x86_64 --verify-all ./k12_cold.k12f
+
+# Linux (arm64 / Raspberry Pi 4 & 5 / Orange Pi / ARM Servers)
+curl -fsSLO https://github.com/beto-group/k12-cellware/releases/latest/download/k12-cellware-linux-arm64
+curl -fsSLO https://raw.githubusercontent.com/beto-group/k12-cellware/main/k12_cold.k12f
+chmod +x k12-cellware-linux-arm64 && ./k12-cellware-linux-arm64 --verify-all ./k12_cold.k12f
 ```
 
 ## 1-Command MCP Setup (Claude Code, Cursor, Codex, Antigravity)
