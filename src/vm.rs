@@ -1397,7 +1397,7 @@ impl GridFabric {
                 Ok(self.blobs.get(&id).map(|b| GridVal::Str(b64_encode(b))).unwrap_or(GridVal::Null))
             }
             OpId::BlobList => {
-                let pfx = r(&a, 0).as_str_owned();
+                let pfx = if matches!(r(&a, 0), GridVal::Null) { String::new() } else { r(&a, 0).as_str_owned() };
                 let ks = self.blobs.keys().filter(|k| k.starts_with(&pfx)).map(|k| GridVal::Str(k.clone())).collect();
                 Ok(GridVal::list(ks))
             }

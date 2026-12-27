@@ -2,8 +2,8 @@
 
 **Author:** BETO GROUP LLC (d/b/a BETO.GROUP) — https://k12.beto.group/  
 **Date:** December 26, 2026  
-**Version:** 4.0 (Unified Phase I + Phase II Architecture Paper — `v3.0.0`)  
-**Repository:** https://github.com/beto-group/k12-cellware (`v3.0.0`)  
+**Version:** 4.1 (Unified Phase I + Phase II Architecture Paper — `v3.1.0`)  
+**Repository:** https://github.com/beto-group/k12-cellware (`v3.1.0`)  
 **Terms & License:** https://k12.beto.group/terms (`LICENSE.md`, Terms v8)
 
 ---
@@ -400,3 +400,36 @@ In `v1.4.0`, K12 Cellware achieved **Stage-1 Self-Hosting**:
 ### AA.5 `FX12` Live Facts, Canonical Vocab & Skill Interlink Graph
 - Fixed `SK12_A::add-skill` persistence (`(grid-save)`), restoring all `20` legacy extra skills alongside the `8` canonical `v2.9–v3.0` skills (**`75` persisted skills**).
 - **`FX12` (`Sphere 5`, `/api/facts`, `/api/facts/lookup`):** Computes live cross-grid facts directly from `BD12::version`, `(len (grid-ids))`, `(len (blob-list))`, `SK12_A::count-skills`, `PV12::fabric-dna`, `BG12`, `TR12_ALPHA`, `TF12_V6`, `SL12`, and `MS12_PEER`; renders `{{key}}` templates; and verifies 10 canonical concept entries against real `grid-meta` + `SK12_A::find-skill` + `WT12::backlinks`. Paired with dynamic `BD12_GATE_B` (`passed === total`), dynamic `LD12_PAPER`, and dynamic `QA12` (`ver_valid`, `jsList.length`, `$CNT/$TOT` across `32/32` routes).
+
+---
+
+## Appendix AB: `v3.1.0` — `TF12-v7` Brain-LLM (`BG12` 2-Cycle VQ-64), 23-Month Derivatives Carry Audit on Mac ↔ VPS Mesh, `RB12_PHYS` Torque/Collision & `ND12` Autonomous Worker
+
+`v3.1.0` ships four integrated upgrades across **`181` executable `<= 12,000 B` cells** (`3,351` non-test Stage-0 LOC, `K12F v5` `1.49 MB` / `1,559,686 B`, `53.58×` source / `305.76×` word dedup, `561 × 2 = 1,122` tests, `BD12_PURE 86/86`, `WB12_G` router mitosis):
+
+### AB.1 Functional Incremental Dev Loop, `BlobList` Fix & Morning Digest
+- **Stage-0 `OpId::BlobList` fix (`src/vm.rs`):** Treats omitted/`null` prefix argument as `""` so `(blob-list)` and `(blob-list "")` both return all `30` native `K12F v5` shards (`FX12` now reports live `blob_count: 30`).
+- **Functional reverse-conduit closure (`QA12::affected-grids`):** Excludes pure audit/gate/index hub cells (`AD12`, `BD12*`, `QA12`, `XJ12`, `WT12`, `MT12`, `DX12`, `BM12`, `WB12..WB12_E`) unless explicitly requested, shrinking `FX12`'s test blast radius from `173 → 10` grids (**`274.7 ms`**) and `RB12`'s to `13` grids (**`302.2 ms`**).
+- **Single-pass `--pack-public` gate (`BD12_GATE` Step 4):** Replaces the second 2-pass `--verify-all` on `$TMP_PUB` with single-pass parallel `--verify-grids` over all `181` public grids, cutting full `BD12 verify-release` from `15.40 s → 7.50 s → 6.17 s` (**`2.50×` faster** than `v2.10.0`), while `--verify-all` runs in **`1.34 s`** and `QA12 verify-js-syntax` runs in **`149.8 ms`**.
+- **Morning Digest (`FX12::morning-digest`, `GET /api/brain/digest`):** Single-screen `XS12`-sealed operational brief joining `BD12::version`, `SL12` night-cycle count/integrity, `PT12` pending gaps, `TR12_REGIME` paper ledger, `TR12_ALPHA` derivatives OOS bars, `TF12_V7` status, `MS12_PEER` count, and `FX12` link health.
+
+### AB.2 `TF12-v7` Brain-LLM Unification (`BG12` 2-Cycle VQ-64 + Balanced SFT + Live `/app/lab/` Streaming)
+- **Controlled Tesla T4 experiment (`605.0 s`, exact `10,228,608`-param `6L D=384 12Hq/4Hkv FFN=1024 V=1024` BitNet-1.58 + `HQ12` `FWHT-4`):** Trained on a balanced mix of real TinyStories (`tinystories_val`, `611,560` train / `48,093` val tokens), `16` K12 QA prompts, `6` `<call ...>` tool-calling prompts, and `8×8 mod 32` 2-step symbolic composition (`75%` train pairs, `25%` strictly held-out unseen pairs):
+  - **`TF12-v7-Base` (1-pass, 1,200 steps):** `val_ppl = 16.336`, **`k12_qa = 16/16 (100.0%)`** (recovered from `5/16` in `v6`!), **`tool_exact = 5/6 (83.33%)`**, `unseen_reason = 1/64 (1.56%)`.
+  - **`TF12-v7-BG-VQ64` (Sleep K=64 on Layer 3 + 2-cycle `BG12`-gated recurrence, +500 steps, `alpha_tanh = 0.0602`):** **`val_ppl = 15.193` (`-1.143` better held-out text PPL!)**, **`k12_qa = 16/16 (100.0%)`**, **`tool_exact = 5/6 (83.33%)`**, `unseen_reason = 1/64 (1.56%)`.
+  - **`TF12-v7-WASM-Distilled` (300-step KD into exact `3,010,816 B` `TF12_V5` WASM layout, `246` `<= 12,288 B` SHA-256 shards, `0` mismatches):** **`val_ppl = 15.662` (`-0.674` vs Base)**, **`k12_qa = 16/16 (100.0%)`**, **`tool_exact = 5/6 (83.33%)`**, verified live in Node V8 at **`253–268.8 BPE tok/s`** + `step_tok_paged(1T)` OK, and streamable live via `/api/tf12/v7/*` in `/app/lab/`.
+- **Honest scientific finding:** 2-cycle `BG12`-gated VQ-64 recurrence substantially lowered held-out real-text perplexity (`-1.143`) and balanced SFT fully solved `v6`'s QA collapse (`5/16 → 16/16`), yet **unseen `(OP1, OP2)` arithmetic remained `1/64 (1.56%)`** under direct answer-only cross-entropy — confirming that zero-shot symbolic composition in an autoregressive LM still requires explicit intermediate working-memory scratchpad tokens or symbolic `BG12` tool dispatch.
+
+### AB.3 `TR12_ALPHA` v2 — 23-Month Public Derivatives Audit Over Live Mac ↔ VPS Mesh (Paper-Only)
+- **Dataset:** `16,752` aligned hourly bars (`2025-01-01` to `2026-11-30`, `BTCUSDT`/`ETHUSDT`/`SOLUSDT`) from public Binance Vision USDT-M Perpetual archives (hourly klines + 8h funding rates + hourly futures-spot premium index/basis, zero API keys), strict causal 80/20 split (`dev = 13,401`, **`oos = 3,350` bars**, `2026-07-14` to `2026-11-30`), `10 bps` round-trip fee (`20 bps` for 2-leg delta-neutral), including actual funding paid/earned.
+- **Distributed Mac ↔ VPS `1,000`-trial 24h block-permutation (`Slice 0` on `mac-arm64`, `Slice 1` on `vps-x86_64`, `XS12`-sealed merge `bf1c7e56...`) + `TR12_PORT::deflated-sharpe` (`DSR`):**
+  - **`delta_neutral_carry`** (long spot + short perp with 7d funding hysteresis `> +0.15%` / `< 0.0%`): **`ret = +0.77%`**, **`sharpe = +2.378`**, **`mdd = 0.10%`**, `trades = 7`, **`fp12_block_p = 0.001`**, **`dsr = 2.347`** (`clears_gate: true`).
+  - `funding_trend_filter`: `ret = -2.78%`, `sharpe = -0.208`, `mdd = 14.19%`, `trades = 151`, `p = 0.5345`, `dsr = -0.239` (fail; 3× lower MDD than B&H).
+  - `ew_buy_hold`: `ret = -6.09%`, `sharpe = -0.105`, `mdd = 42.30%`, `trades = 3`, `p = 0.5245`.
+  - `basis_mean_rev`: `ret = -15.59%`, `sharpe = -3.154`, `mdd = 16.96%`, `trades = 967`, `p = 0.989` (fail — fee drag).
+  - `funding_carry_contrarian`: `ret = -16.44%`, `sharpe = -4.428`, `mdd = 18.29%`, `trades = 976`, `p = 0.995` (fail — fee drag).
+- **Honest scope caveat:** `delta_neutral_carry` captures a structural **funding-carry risk premium** (not directional price alpha); real deployment still faces exchange counterparty, margin, borrow-rate, and basis-liquidation risks and requires a 30-day unattended paper soak. `TR12_ALPHA` remains strictly **`paper_only: true`** (zero exchange keys).
+
+### AB.4 `ND12` Autonomous Mesh Worker & `RB12_PHYS` Capsule Collision / Torque Verifier
+- **`RB12_PHYS` (`5,222 B`, Sphere 9, `POST /api/cinema/physics`):** Verifies 3D forearm/wrist link-capsule clearance against the talent keep-out cylinder (`min_link_talent_m`, `capsule_clearance_m`), non-adjacent arm self-collision (`min_self_dist_m`), numerical joint acceleration (`max_accel_rad_s2`), and gravity + inertial shoulder torque envelope (`max_torque_nm` vs `280/330/220 Nm`). Gates `ROS12::dispatch-guarded` (`403 rb12_phys_violation`) and displays live inside `/app/3d/` CineBot (`S3D12_JS_B`).
+- **`ND12::worker` (`8,235 B`, Sphere 11) + `MS12_PEER::list-open` (`/api/mesh/open`, `/api/mesh/claim`):** Zero-Python autonomous mesh worker runnable on any Mac/Linux/Raspberry Pi via `./k12_pure --run ND12 worker https://k12.beto.group <peer_id> once` (or `loop`) that auto-registers, polls open jobs, claims its disjoint `FP12` slice, executes local K12 compute, signs via `XS12::entry-digest`, and submits to `/api/mesh/submit`.
