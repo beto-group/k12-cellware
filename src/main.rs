@@ -663,6 +663,40 @@ fn main() {
                 Err(e) => { eprintln!("DEFINE_ERR: {e}"); std::process::exit(1); }
             }
         }
+        "--batch" => {
+            let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
+            let mut out = stdout.lock();
+            for line_res in stdin.lock().lines() {
+                let Ok(line) = line_res else { break };
+                let s = line.trim();
+                if s.is_empty() { continue; }
+                let resp = match parse_cli_arg(s) {
+                    GridVal::Map(m) => match m.get("op").map(|v| v.as_str_owned()).as_deref() {
+                        Some("verify_grids") => {
+                            let ids: Vec<String> = match m.get("ids") {
+                                Some(GridVal::List(xs)) => xs.iter().map(|x| x.as_str_owned()).collect(),
+                                _ => fab.grids.keys().cloned().collect(),
+                            };
+                            let r = fab.verify_grids(&ids);
+                            let fj: Vec<String> = r.failures.iter().map(|x| GridVal::Str(x.clone()).to_json()).collect();
+                            format!("{{\"ok\":{},\"grids\":{},\"passed\":{},\"failed\":{},\"failures\":[{}]}}", r.ok, r.grids, r.passed, r.failed, fj.join(","))
+                        }
+                        Some("call") => {
+                            let g = m.get("grid").map(|v| v.as_str_owned()).unwrap_or_default();
+                            let f = m.get("fn").map(|v| v.as_str_owned()).unwrap_or_default();
+                            let ca = match m.get("args") { Some(GridVal::List(xs)) => xs.to_vec(), _ => vec![] };
+                            match fab.call_grid(&g, &f, &ca) { Ok(v) => format!("{{\"ok\":true,\"res\":{}}}", v.to_json()), Err(e) => format!("{{\"ok\":false,\"error\":{}}}", GridVal::Str(e).to_json()) }
+                        }
+                        _ => "{\"ok\":false,\"error\":\"unknown_op\"}".into(),
+                    },
+                    _ => "{\"ok\":false,\"error\":\"bad_json\"}".into(),
+                };
+                let _ = writeln!(out, "{resp}");
+                let _ = out.flush();
+            }
+        }
         "--mcp" => {
             let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
             let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };

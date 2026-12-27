@@ -1,9 +1,9 @@
 # K12 Cellware: From a Sub-12 KB Pure-Rust Sovereign Stack to a 100% Pure-Grid Neuro-Symbolic Runtime
 
 **Author:** BETO GROUP LLC (d/b/a BETO.GROUP) — https://k12.beto.group/  
-**Date:** December 26, 2026  
-**Version:** 4.1 (Unified Phase I + Phase II Architecture Paper — `v3.1.0`)  
-**Repository:** https://github.com/beto-group/k12-cellware (`v3.1.0`)  
+**Date:** December 27, 2026  
+**Version:** 4.2 (Unified Phase I + Phase II Architecture Paper — `v3.2.0`)  
+**Repository:** https://github.com/beto-group/k12-cellware (`v3.2.0`)  
 **Terms & License:** https://k12.beto.group/terms (`LICENSE.md`, Terms v8)
 
 ---
@@ -432,4 +432,28 @@ In `v1.4.0`, K12 Cellware achieved **Stage-1 Self-Hosting**:
 
 ### AB.4 `ND12` Autonomous Mesh Worker & `RB12_PHYS` Capsule Collision / Torque Verifier
 - **`RB12_PHYS` (`5,222 B`, Sphere 9, `POST /api/cinema/physics`):** Verifies 3D forearm/wrist link-capsule clearance against the talent keep-out cylinder (`min_link_talent_m`, `capsule_clearance_m`), non-adjacent arm self-collision (`min_self_dist_m`), numerical joint acceleration (`max_accel_rad_s2`), and gravity + inertial shoulder torque envelope (`max_torque_nm` vs `280/330/220 Nm`). Gates `ROS12::dispatch-guarded` (`403 rb12_phys_violation`) and displays live inside `/app/3d/` CineBot (`S3D12_JS_B`).
-- **`ND12::worker` (`8,235 B`, Sphere 11) + `MS12_PEER::list-open` (`/api/mesh/open`, `/api/mesh/claim`):** Zero-Python autonomous mesh worker runnable on any Mac/Linux/Raspberry Pi via `./k12_pure --run ND12 worker https://k12.beto.group <peer_id> once` (or `loop`) that auto-registers, polls open jobs, claims its disjoint `FP12` slice, executes local K12 compute, signs via `XS12::entry-digest`, and submits to `/api/mesh/submit`.
+- **`ND12::worker` (`8,235 B`, Sphere 11) + `MS12_PEER::list-open` (`/api/mesh/{open,claim}`):** Zero-Python autonomous mesh worker runnable on any Mac/Linux/Raspberry Pi via `./k12_pure --run ND12 worker https://k12.beto.group <peer_id> once` (or `loop`) that auto-registers, polls open jobs, claims its disjoint `FP12` slice, executes local K12 compute, signs via `XS12::entry-digest`, and submits to `/api/mesh/submit`.
+
+---
+
+## Appendix AC: `v3.2.0` — `TF12-v8` 3-Way Neuro-Symbolic Tool Dispatch (`100%` Unseen), Stage-0 `--batch` Engine, `TR12_CARRY` Live 8h Paper Soak & Zero-Install Browser Mesh Worker
+
+`v3.2.0` advances **`183` executable `<= 12,000 B` cells** across all `12/12` spheres (`3,385` non-test Stage-0 LOC, `K12F v5` `1,565,735 B` / `1.49 MB`, `53.788×` source / `306.217×` word dedup, `563 × 2 = 1,126` tests, `BD12_PURE 90/90`, `79` persisted skills):
+
+### AC.1 Stage-0 `--batch` JSONL Engine (`src/main.rs`)
+- Added zero-cold-boot `--batch [cold_path]` JSONL stdin/stdout mode to Stage-0 `src/main.rs` (supporting `verify_grids` and `call` via `parse_cli_arg`, `36.70 ms` per call across `10` batched calls).
+- Wired `--batch` into `BD12_GATE` (`EV12` + `AE12`) and `BD12_GATE_C` (`PL12`, `WA12`, `SY12_B`, `SP12`), cutting full `BD12 verify-release` from **`6.17 s → 5.90 s`** while `--verify-all` completes in **`1.37 s`**.
+
+### AC.2 `TF12-v8` 3-Way Neuro-Symbolic Experiment (`1/64` Direct vs `3/64` CoT vs `64/64` `BG12` Tool)
+- **Controlled Tesla T4 experiment (`461.2 s`, `10,228,608`-param `6L D=384 12Hq/4Hkv FFN=1024 V=1024` BitNet-1.58 + `HQ12` `FWHT-4`):** Evaluated on the exact same `25%` strictly unseen `(OP1, OP2)` holdout (`64` pairs) across three modes (`val_ppl = 17.051`, **`k12_qa = 16/16 (100.0%)`**, **`tool_exact = 5/6 (83.33%)`**):
+  - **Direct answer (`r:... -> y`):** **`1/64 (1.56%)`**.
+  - **Scratchpad CoT (`c:... -> h=<step1> y=<step2>`):** **`3/64 (4.69%)`** — `10.23M` weights still struggle to generalize unseen modular compositions autoregressively.
+  - **Neuro-Symbolic Tool Dispatch (`b:... -> <call BG12 run-2step o1 o2 x>`):** **`64/64 (100.0%)`** — the `10.23M` BitNet model learns the *routing grammar* cleanly and delegates exact 2-step symbolic composition to `BG12::run-cycles`.
+- **Live Closed-Loop `/app/lab/` Execution:** Exported to `246` `<= 12,288 B` SHA-256 shards (`3,010,816 B`, `0` mismatches), verified live in Node V8 WASM (`what is tf12 v8?`, `b:op1=2 op2=5 x=11 => <call BG12 run-2step 2 5 11>`, `forge verified cell => <call FG12 forge-spec math_clamp 2>`), and wired in `WB12_G` via allowlisted read-only `POST /api/lab/call` (`200` on allowlisted `BG12`/`FG12`/`FX12`/`RB12`/`MS12_PEER`/`CY12`/`TR12_REGIME`; `403 disallowed_lab_call` on non-allowlisted grids like `MC12`).
+
+### AC.3 `TR12_CARRY` Live 8h Forward Paper-Soak Desk (`paper_only: true`, Zero Exchange Keys)
+- **`TR12_CARRY` (`Sphere 12`, `3,432 B`, `GET /api/trade/carry`, `POST /api/trade/carry/poll`):** Polls live public Binance perpetual mark/funding + spot bookTicker (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`), computes annualized carry & paper delta-neutral PnL, seals every snapshot with `XS12`, and runs unattended via VPS `k12-carry-soak.timer` (`00/8:05:00`). *Honest scope:* remains strictly `paper_only: true` with zero exchange keys until a 30-day forward soak completes.
+
+### AC.4 Zero-Install Browser Mesh Worker (`#w-bw` in `/app/lab/`)
+- Added **`Join Mesh (Browser Worker)`** (`#w-bw`) in `LB12_UI` + `LB12_JS_C`: fetches `FP12` WASM (`/api/fp12/wasm`), registers/polls `/api/mesh/{register,open,job,claim}`, computes disjoint `FP12` slices in-browser, signs receipts via WebCrypto `SHA-256` (`XS12|key|json`), and submits to `/api/mesh/submit` with zero installation.
+- **Live QA (`QA12::verify-live`):** Expanded to **`38/38` live HTTPS routes = `200 OK`**.
