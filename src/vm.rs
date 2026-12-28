@@ -411,10 +411,16 @@ pub fn json_parse(s: &str) -> Result<GridVal, String> {
                         o => out.push(o as char),
                     }
                     self.i += 1;
+                } else if c < 0x80 {
+                    out.push(c as char);
+                    self.i += 1;
                 } else {
-                    let rest = std::str::from_utf8(&self.b[self.i..]).map_err(|_| "utf8 err")?;
-                    let ch = rest.chars().next().ok_or("eof")?;
-                    out.push(ch); self.i += ch.len_utf8();
+                    let w = if c & 0xE0 == 0xC0 { 2 } else if c & 0xF0 == 0xE0 { 3 } else if c & 0xF8 == 0xF0 { 4 } else { return Err("utf8 err".into()); };
+                    let end = self.i + w;
+                    let slice = self.b.get(self.i..end).ok_or("utf8 err")?;
+                    let s = std::str::from_utf8(slice).map_err(|_| "utf8 err")?;
+                    out.push_str(s);
+                    self.i = end;
                 }
             }
             Err("unterminated json string".into())
@@ -485,12 +491,12 @@ pub fn parse_sexp(src: &str) -> Result<Vec<Sexp>, String> {
 #[derive(Clone, Copy, Debug)]
 pub enum OpId {
     List, MapOf, Add, Sub, Mul, Div, Rem, Pow, Sqrt, Abs, Min, Max, Clamp, Floor, Round,
-    Sin, Cos, Exp, Log, Tanh, PhiFold, Vec12, Cosine, Dot, Matvec, MatvecT, VecAxpy, VecMul, OuterAdd,
+    Sin, Cos, Exp, Log, Tanh, PhiFold, Vec12, Cosine, Dot, Matvec, MatvecT, VecAxpy, VecMul, OuterAdd, MatMul, MatSolve, MatNsSqrt,
     Eq, Ne, Lt, Le, Gt, Ge, Not, Len, Get, Set, Has, Keys, Vals, Push, Concat, Slice, SortBy,
     Map, Filter, Fold, Any, All, Contains, IndexOf, LastIndexOf, ExtractNums, EvalArith,
     Lower, Upper, Trim, Split, Join, StartsWith, Replace, Chars, CharCode, FromCharCode, Range,
     NowSecs, Str, Num, JsonParse, JsonStr, Sha256, Intern, Word, WordId, LexiconStats,
-    CallGrid, GridData, GridSetData, GridMapGet, GridMapPut, GridMapPut2, GridSave, GridIds, GridMeta, GridSrc, GridDefine, TryGridDefine, GridDelete, HttpFetch,
+    CallGrid, GridData, GridSetData, GridMapGet, GridMapPut, GridMapPut2, GridSave, GridIds, GridMeta, GridSrc, GridDefine, TryGridDefine, GridDelete, HttpFetch, HttpFetchMany, UrlEncode,
     BlobPut, BlobGet, BlobList, BlobDel,
 }
 impl OpId {
@@ -504,6 +510,7 @@ impl OpId {
             "phi-fold" => Self::PhiFold, "vec12" => Self::Vec12, "cosine" => Self::Cosine,
             "dot" => Self::Dot, "matvec" => Self::Matvec, "matvec-t" => Self::MatvecT,
             "vec-axpy" => Self::VecAxpy, "vec-mul" => Self::VecMul, "outer-add" => Self::OuterAdd,
+            "mat-mul" => Self::MatMul, "mat-solve" => Self::MatSolve, "mat-ns-sqrt" => Self::MatNsSqrt,
             "==" => Self::Eq, "!=" => Self::Ne, "<" => Self::Lt, "<=" => Self::Le, ">" => Self::Gt, ">=" => Self::Ge,
             "not" => Self::Not, "len" => Self::Len, "get" => Self::Get, "set" => Self::Set, "has" => Self::Has,
             "keys" => Self::Keys, "vals" => Self::Vals, "push" => Self::Push, "concat" => Self::Concat,
@@ -521,7 +528,7 @@ impl OpId {
             "grid-map-get" => Self::GridMapGet, "grid-map-put" => Self::GridMapPut, "grid-map-put2" => Self::GridMapPut2,
             "grid-save" => Self::GridSave, "grid-ids" => Self::GridIds, "grid-meta" => Self::GridMeta,
             "grid-src" => Self::GridSrc, "grid-define" => Self::GridDefine, "try-grid-define" => Self::TryGridDefine, "grid-delete" => Self::GridDelete,
-            "http-fetch" => Self::HttpFetch,
+            "http-fetch" => Self::HttpFetch, "http-fetch-many" => Self::HttpFetchMany, "url-encode" => Self::UrlEncode,
             "blob-put" => Self::BlobPut, "blob-get" => Self::BlobGet, "blob-list" => Self::BlobList, "blob-del" => Self::BlobDel,
             _ => return None,
         })
@@ -1059,6 +1066,162 @@ impl GridFabric {
                 }
                 Ok(GridVal::list(out))
             }
+            OpId::MatMul => {
+                let to_mat = |val: &GridVal| -> Vec<Vec<f64>> {
+                    match val {
+                        GridVal::List(rows) => rows.iter().take(256).map(|rv| match rv {
+                            GridVal::List(cs) => cs.iter().take(256).map(|c| c.as_f64()).collect(),
+                            _ => vec![],
+                        }).collect(),
+                        _ => vec![],
+                    }
+                };
+                let ma = to_mat(r(&a, 0));
+                let mb = to_mat(r(&a, 1));
+                let m = ma.len();
+                let k = ma.first().map(|x| x.len()).unwrap_or(0).min(mb.len());
+                let n = mb.first().map(|x| x.len()).unwrap_or(0);
+                if m == 0 || k == 0 || n == 0 {
+                    return Ok(GridVal::list(vec![]));
+                }
+                let mut out = Vec::with_capacity(m);
+                for i in 0..m {
+                    let mut row = vec![0.0f64; n];
+                    for p in 0..k {
+                        let aip = ma[i].get(p).copied().unwrap_or(0.0);
+                        if aip == 0.0 { continue; }
+                        let brow = &mb[p];
+                        for j in 0..n {
+                            row[j] += aip * brow.get(j).copied().unwrap_or(0.0);
+                        }
+                    }
+                    out.push(GridVal::list(row.into_iter().map(|v| GridVal::Float(if v.is_finite() { v } else { 0.0 })).collect()));
+                }
+                Ok(GridVal::list(out))
+            }
+            OpId::MatSolve => {
+                let ma_rows = match r(&a, 0) { GridVal::List(rs) => rs.as_slice(), _ => &[] };
+                let n = ma_rows.len().min(256);
+                if n == 0 { return Ok(GridVal::list(vec![])); }
+                let mut mat_a = vec![vec![0.0f64; n]; n];
+                for i in 0..n {
+                    if let GridVal::List(cs) = &ma_rows[i] {
+                        for j in 0..n.min(cs.len()) { mat_a[i][j] = cs[j].as_f64(); }
+                    }
+                }
+                let (b_is_1d, rhs_cols, mut mat_b) = match a.get(1) {
+                    None | Some(GridVal::Null) => {
+                        let mut id = vec![vec![0.0f64; n]; n];
+                        for i in 0..n { id[i][i] = 1.0; }
+                        (false, n, id)
+                    }
+                    Some(GridVal::List(bs)) if bs.first().map(|v| matches!(v, GridVal::List(_))).unwrap_or(false) => {
+                        let m = bs.first().and_then(|v| if let GridVal::List(cs) = v { Some(cs.len()) } else { None }).unwrap_or(0).min(256);
+                        let mut mb = vec![vec![0.0f64; m]; n];
+                        for i in 0..n.min(bs.len()) {
+                            if let GridVal::List(cs) = &bs[i] {
+                                for j in 0..m.min(cs.len()) { mb[i][j] = cs[j].as_f64(); }
+                            }
+                        }
+                        (false, m, mb)
+                    }
+                    Some(GridVal::List(bs)) => {
+                        let mut mb = vec![vec![0.0f64; 1]; n];
+                        for i in 0..n.min(bs.len()) { mb[i][0] = bs[i].as_f64(); }
+                        (true, 1, mb)
+                    }
+                    _ => return Err("mat-solve expects RHS list/matrix or null".into()),
+                };
+                if rhs_cols == 0 { return Ok(GridVal::list(vec![])); }
+                for col in 0..n {
+                    let mut piv = col;
+                    let mut best = mat_a[col][col].abs();
+                    for row in (col + 1)..n {
+                        let v = mat_a[row][col].abs();
+                        if v > best { best = v; piv = row; }
+                    }
+                    if piv != col {
+                        mat_a.swap(col, piv);
+                        mat_b.swap(col, piv);
+                    }
+                    let diag = if mat_a[col][col].abs() < 1e-12 {
+                        if mat_a[col][col] < 0.0 { -1e-12 } else { 1e-12 }
+                    } else {
+                        mat_a[col][col]
+                    };
+                    for j in col..n { mat_a[col][j] /= diag; }
+                    for j in 0..rhs_cols { mat_b[col][j] /= diag; }
+                    for row in 0..n {
+                        if row == col { continue; }
+                        let factor = mat_a[row][col];
+                        if factor == 0.0 { continue; }
+                        for j in col..n { mat_a[row][j] -= factor * mat_a[col][j]; }
+                        for j in 0..rhs_cols { mat_b[row][j] -= factor * mat_b[col][j]; }
+                    }
+                }
+                if b_is_1d {
+                    Ok(GridVal::list(mat_b.into_iter().map(|row| {
+                        let v = row[0];
+                        GridVal::Float(if v.is_finite() { v } else { 0.0 })
+                    }).collect()))
+                } else {
+                    Ok(GridVal::list(mat_b.into_iter().map(|row| {
+                        GridVal::list(row.into_iter().map(|v| GridVal::Float(if v.is_finite() { v } else { 0.0 })).collect())
+                    }).collect()))
+                }
+            }
+            OpId::MatNsSqrt => {
+                let c_rows = match r(&a, 0) { GridVal::List(rs) => rs.as_slice(), _ => &[] };
+                let n = c_rows.len().min(256);
+                if n == 0 { return Ok(GridVal::list(vec![])); }
+                let steps = a.get(1).map(|v| v.as_i64()).unwrap_or(8).clamp(1, 12) as usize;
+                let mut fnorm2 = 0.0f64;
+                let mut y = vec![vec![0.0f64; n]; n];
+                for i in 0..n {
+                    if let GridVal::List(cs) = &c_rows[i] {
+                        for j in 0..n.min(cs.len()) {
+                            let v = cs[j].as_f64();
+                            y[i][j] = v;
+                            fnorm2 += v * v;
+                        }
+                    }
+                }
+                let alpha = fnorm2.sqrt().max(1e-9);
+                for i in 0..n { for j in 0..n { y[i][j] /= alpha; } }
+                let mut z = vec![vec![0.0f64; n]; n];
+                for i in 0..n { z[i][i] = 1.0; }
+                let mm = |p: &[Vec<f64>], q: &[Vec<f64>], sz: usize| -> Vec<Vec<f64>> {
+                    let mut out = vec![vec![0.0f64; sz]; sz];
+                    for i in 0..sz {
+                        for k in 0..sz {
+                            let pik = p[i][k];
+                            if pik == 0.0 { continue; }
+                            for j in 0..sz { out[i][j] += pik * q[k][j]; }
+                        }
+                    }
+                    out
+                };
+                for _ in 0..steps {
+                    let zy = mm(&z, &y, n);
+                    let mut t = vec![vec![0.0f64; n]; n];
+                    for i in 0..n {
+                        for j in 0..n {
+                            t[i][j] = 0.5 * ((if i == j { 3.0 } else { 0.0 }) - zy[i][j]);
+                        }
+                    }
+                    let ny = mm(&y, &t, n);
+                    let nz = mm(&t, &z, n);
+                    y = ny;
+                    z = nz;
+                }
+                let scale = alpha.sqrt();
+                Ok(GridVal::list(y.into_iter().map(|row| {
+                    GridVal::list(row.into_iter().map(|v| {
+                        let s = v * scale;
+                        GridVal::Float(if s.is_finite() { s } else { 0.0 })
+                    }).collect())
+                }).collect()))
+            }
             OpId::Eq => Ok(GridVal::Bool(r(&a, 0).deep_eq(r(&a, 1)))),
             OpId::Ne => Ok(GridVal::Bool(!r(&a, 0).deep_eq(r(&a, 1)))),
             OpId::Lt => Ok(GridVal::Bool(r(&a, 0).as_f64() < r(&a, 1).as_f64())),
@@ -1376,6 +1539,51 @@ impl GridFabric {
                     m.insert("driver".into(), GridVal::Str("wasm".into()));
                     m.insert("error".into(), GridVal::Str("wasm_offline_vm".into()));
                     Ok(GridVal::map(m))
+                }
+            }
+            OpId::UrlEncode => {
+                let s = r(&a, 0).as_str_owned();
+                let mut out = String::with_capacity(s.len() * 2);
+                for b in s.bytes() {
+                    if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                        out.push(b as char);
+                    } else if b == b' ' {
+                        out.push_str("%20");
+                    } else {
+                        out.push('%');
+                        const HEX: &[u8; 16] = b"0123456789ABCDEF";
+                        out.push(HEX[(b >> 4) as usize] as char);
+                        out.push(HEX[(b & 0x0f) as usize] as char);
+                    }
+                }
+                Ok(GridVal::Str(out))
+            }
+            OpId::HttpFetchMany => {
+                let urls: Vec<String> = match r(&a, 0) {
+                    GridVal::List(xs) => xs.iter().take(8).map(|v| v.as_str_owned()).collect(),
+                    v => {
+                        let s = v.as_str_owned();
+                        if s.is_empty() { vec![] } else { vec![s] }
+                    }
+                };
+                let timeout = a.get(1).map(|v| v.as_i64()).unwrap_or(6).clamp(2, 10) as u64;
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    Ok(crate::host::host_http_fetch_many(&urls, timeout, self))
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let _ = timeout;
+                    let mut out = Vec::with_capacity(urls.len());
+                    for url in urls {
+                        let mut m = BTreeMap::new();
+                        m.insert("ok".into(), GridVal::Bool(false));
+                        m.insert("url".into(), GridVal::Str(url));
+                        m.insert("driver".into(), GridVal::Str("wasm".into()));
+                        m.insert("error".into(), GridVal::Str("wasm_offline_vm".into()));
+                        out.push(GridVal::map(m));
+                    }
+                    Ok(GridVal::list(out))
                 }
             }
             OpId::BlobPut => {

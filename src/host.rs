@@ -7,7 +7,8 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use crate::vm::{GridFabric, GridVal};
 
@@ -154,6 +155,10 @@ pub fn handle_http_io_or_detach<R: Read, W: Write>(reader: &mut BufReader<R>, wr
                         write_simple_json(writer, "404 Not Found", "{\"ok\":false,\"error\":\"file_not_found\"}");
                     }
                 }
+                return (true, None);
+            }
+            if let Some(GridVal::Map(lm)) = m.get("k12_llm") {
+                handle_llm_gen(lm, writer, Some(fab));
                 return (true, None);
             }
             if let Some(GridVal::Map(sp)) = m.get("stream_proxy") {
@@ -735,6 +740,244 @@ pub fn host_http_fetch(raw_url: &str, post_body: Option<&str>, fab: Option<&mut 
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
     host_http_fetch_opts(raw_url, post_body, allow_local, fab)
+}
+
+pub fn host_http_fetch_many(urls: &[String], timeout_secs: u64, fab: &mut GridFabric) -> GridVal {
+    let allow_local = std::env::var("K12_FETCH_ALLOW_LOCAL")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let max_t = timeout_secs.clamp(2, 10).to_string();
+    let cap_n = urls.len().min(8);
+    let mut results: Vec<Option<GridVal>> = vec![None; cap_n];
+    let mut jobs: Vec<(usize, String, bool, String)> = Vec::new();
+    for (idx, raw) in urls.iter().take(cap_n).enumerate() {
+        let u = raw.trim().to_string();
+        if u.is_empty() || u.len() > 2048 || u.starts_with('-') || u.contains(['\r', '\n', '\0']) {
+            results[idx] = Some(host_http_fetch_err(&u, "guard", "invalid_url"));
+            continue;
+        }
+        let Some(host) = extract_fetch_host(&u) else {
+            results[idx] = Some(host_http_fetch_err(&u, "guard", "invalid_scheme"));
+            continue;
+        };
+        if let Some(reason) = is_ssrf_ip_host(&host, allow_local) {
+            results[idx] = Some(host_http_fetch_err(&u, "guard", reason));
+            continue;
+        }
+        let pol = query_grid_fetch_policy(fab, &host);
+        if pol.blocked {
+            results[idx] = Some(host_http_fetch_err(&u, "guard", "blocked_private_domain"));
+            continue;
+        }
+        jobs.push((idx, u, pol.ipv4, pol.ua));
+    }
+    let fetched: Vec<(usize, String, Result<std::process::Output, String>)> = std::thread::scope(|s| {
+        let handles: Vec<_> = jobs.into_iter().map(|(idx, u, ipv4, ua)| {
+            let mt = max_t.as_str();
+            s.spawn(move || {
+                let mut c = std::process::Command::new("curl");
+                if ipv4 { c.arg("-4"); }
+                c.args([
+                    "-fsSL", "-i", "-w", "\n__K12_EFF_URL__%{url_effective}",
+                    "--max-time", mt, "--max-filesize", "524288",
+                    "--proto", "=http,https", "--proto-redir", "=http,https",
+                    "-A", &ua,
+                    "-H", "Accept: application/json,text/html,application/xml,*/*;q=0.8",
+                    "--", &u,
+                ]);
+                let res = c.output().map_err(|e| format!("spawn_err:{e}"));
+                (idx, u, res)
+            })
+        }).collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| (usize::MAX, String::new(), Err("thread_panic".into())))).collect()
+    });
+    for (idx, u, res) in fetched {
+        if idx >= cap_n { continue; }
+        let val = match res {
+            Err(e) => host_http_fetch_err(&u, "curl", &e),
+            Ok(out) if !out.status.success() => {
+                let err_txt = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                let snippet = if err_txt.is_empty() {
+                    format!("exit_{}", out.status.code().unwrap_or(-1))
+                } else {
+                    err_txt.chars().take(160).collect()
+                };
+                host_http_fetch_err(&u, "curl", &snippet)
+            }
+            Ok(out) => {
+                let (effective_url, embeddable, content_type, body_bytes) = parse_curl_http_output(&out.stdout, &u);
+                let Some(eh) = extract_fetch_host(&effective_url) else {
+                    results[idx] = Some(host_http_fetch_err(&effective_url, "guard", "invalid_scheme"));
+                    continue;
+                };
+                if let Some(reason) = is_ssrf_ip_host(&eh, allow_local) {
+                    results[idx] = Some(host_http_fetch_err(&effective_url, "guard", reason));
+                    continue;
+                }
+                if query_grid_fetch_policy(fab, &eh).blocked {
+                    results[idx] = Some(host_http_fetch_err(&effective_url, "guard", "blocked_private_domain"));
+                    continue;
+                }
+                let cap = body_bytes.len().min(262_144);
+                let body = String::from_utf8_lossy(&body_bytes[..cap]).to_string();
+                let mut m = BTreeMap::new();
+                m.insert("ok".into(), GridVal::Bool(true));
+                m.insert("url".into(), GridVal::Str(u));
+                m.insert("effective_url".into(), GridVal::Str(effective_url));
+                m.insert("embeddable".into(), GridVal::Bool(embeddable));
+                m.insert("content_type".into(), GridVal::Str(content_type));
+                m.insert("driver".into(), GridVal::Str("curl_many".into()));
+                m.insert("bytes".into(), GridVal::Int(body.len() as i64));
+                m.insert("body".into(), GridVal::Str(body));
+                GridVal::map(m)
+            }
+        };
+        results[idx] = Some(val);
+    }
+    GridVal::list(results.into_iter().map(|o| o.unwrap_or_else(|| host_http_fetch_err("", "guard", "missing"))).collect())
+}
+
+static LLM_ACTIVE: AtomicUsize = AtomicUsize::new(0);
+struct LlmGuard;
+impl Drop for LlmGuard {
+    fn drop(&mut self) { LLM_ACTIVE.fetch_sub(1, Ordering::AcqRel); }
+}
+
+struct LlmWorker {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout: BufReader<std::process::ChildStdout>,
+    model_dir: String,
+}
+
+static LLM_WORKER: OnceLock<Mutex<Option<LlmWorker>>> = OnceLock::new();
+
+fn spawn_llm_worker(model_dir: &str) -> Result<LlmWorker, String> {
+    let exe = std::env::current_exe().map_err(|_| "missing_current_exe".to_string())?;
+    let mut child = std::process::Command::new(exe)
+        .args(["--llm-worker", "--model-dir", model_dir, "--idle", "180"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("spawn_llm_worker_failed:{e}"))?;
+    let stdin = child.stdin.take().ok_or("missing_llm_stdin")?;
+    let stdout = BufReader::new(child.stdout.take().ok_or("missing_llm_stdout")?);
+    Ok(LlmWorker { child, stdin, stdout, model_dir: model_dir.to_string() })
+}
+
+fn call_llm_worker(model_dir: &str, body: &str) -> Result<String, String> {
+    let clean = body.replace(['\r', '\n'], " ");
+    let slot = LLM_WORKER.get_or_init(|| Mutex::new(None));
+    let mut guard = slot.lock().map_err(|_| "llm_worker_poisoned".to_string())?;
+    for attempt in 0..2 {
+        let need_spawn = match guard.as_mut() {
+            None => true,
+            Some(w) => w.model_dir != model_dir || w.child.try_wait().ok().flatten().is_some(),
+        };
+        if need_spawn {
+            if let Some(mut old) = guard.take() {
+                let _ = old.child.kill();
+                let _ = old.child.wait();
+            }
+            *guard = Some(spawn_llm_worker(model_dir)?);
+        }
+        let w = guard.as_mut().unwrap();
+        let write_ok = w.stdin.write_all(clean.as_bytes()).is_ok()
+            && w.stdin.write_all(b"\n").is_ok()
+            && w.stdin.flush().is_ok();
+        let mut resp = String::new();
+        let read_ok = write_ok && matches!(w.stdout.read_line(&mut resp), Ok(n) if n > 0);
+        if read_ok && !resp.trim().is_empty() {
+            return Ok(resp.trim().to_string());
+        }
+        if let Some(mut dead) = guard.take() {
+            let _ = dead.child.kill();
+            let _ = dead.child.wait();
+        }
+        if attempt == 1 {
+            return Err("empty_llm_worker_output".into());
+        }
+    }
+    Err("llm_worker_retry_exhausted".into())
+}
+
+fn handle_llm_gen<W: Write>(lm: &BTreeMap<String, GridVal>, writer: &mut W, fab_opt: Option<&mut GridFabric>) {
+    if LLM_ACTIVE.fetch_add(1, Ordering::AcqRel) >= 2 {
+        LLM_ACTIVE.fetch_sub(1, Ordering::AcqRel);
+        write_simple_json(writer, "503 Service Unavailable", "{\"ok\":false,\"model\":\"TF12-v10-1.5B-HQ4-LoRA\",\"zero_python\":true,\"error\":\"llm_busy\"}");
+        return;
+    }
+    let _lg = LlmGuard;
+    let raw_body = lm.get("body").map(|v| v.as_str_owned()).unwrap_or_default();
+    let model_dir = lm.get("model_dir").map(|v| v.as_str_owned()).filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| crate::llm::default_llm_dir().to_string_lossy().to_string());
+    let mut enriched_body = raw_body.clone();
+    if let Ok(GridVal::Map(pm)) = crate::vm::json_parse(&raw_body) {
+        let mut req_map = (*pm).clone();
+        // Never allow callers to spoof system-prompt RAG context or metadata.
+        req_map.remove("context");
+        req_map.remove("rag_hits");
+        req_map.remove("rag_sources");
+        let rag_on = req_map.get("rag").map(|v| v.as_bool()).unwrap_or(true);
+        let prompt = req_map.get("prompt").map(|v| v.as_str_owned()).unwrap_or_default();
+        if prompt.chars().count() > 2000 {
+            write_simple_json(writer, "400 Bad Request", "{\"ok\":false,\"model\":\"TF12-v10-1.5B-HQ4-LoRA\",\"zero_python\":true,\"error\":\"prompt_too_long\"}");
+            return;
+        }
+        let max_tok = req_map.get("max_tokens").map(|v| v.as_i64()).unwrap_or(48).clamp(1, 128);
+        req_map.insert("max_tokens".into(), GridVal::Int(max_tok));
+        if let Some(f) = fab_opt {
+            if !prompt.trim().is_empty() {
+                if let Ok(GridVal::Map(hm)) = f.call_grid(
+                    "HHJ12",
+                    "inspect-prompt",
+                    &[GridVal::Str("_llm_req".into()), GridVal::Str(prompt.clone()), GridVal::Bool(false)],
+                ) {
+                    let flagged = hm.get("flagged").map(|v| v.as_bool()).unwrap_or(false);
+                    let ok = hm.get("ok").map(|v| v.as_bool()).unwrap_or(true);
+                    if flagged || !ok {
+                        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"model\":\"TF12-v10-1.5B-HQ4-LoRA\",\"zero_python\":true,\"error\":\"hhj12_prompt_blocked\"}");
+                        return;
+                    }
+                }
+            }
+            if rag_on && !prompt.trim().is_empty() {
+                if let Ok(GridVal::List(hits)) = f.call_grid("CL12", "bm25-search", &[GridVal::Str(prompt.clone()), GridVal::Int(5)]) {
+                    let mut lines = Vec::new();
+                    let mut srcs = Vec::new();
+                    for h in hits.iter() {
+                        let GridVal::Map(hm) = h else { continue; };
+                        let cov = hm.get("coverage").map(|v| v.as_f64()).unwrap_or(0.0);
+                        let sc = hm.get("score").map(|v| v.as_f64()).unwrap_or(0.0);
+                        let key = hm.get("key").map(|v| v.as_str_owned()).unwrap_or_default();
+                        let txt = hm.get("text").map(|v| v.as_str_owned()).unwrap_or_default();
+                        if cov < 0.75 || sc < 3.0 || txt.trim().is_empty() { continue; }
+                        let clip: String = txt.replace(['\r', '\n'], " ").chars().take(100).collect();
+                        lines.push(format!("- {clip}"));
+                        srcs.push(GridVal::Str(key));
+                        if lines.len() >= 3 { break; }
+                    }
+                    if !lines.is_empty() {
+                        req_map.insert("context".into(), GridVal::Str(lines.join("\n")));
+                        req_map.insert("rag_hits".into(), GridVal::Int(srcs.len() as i64));
+                        req_map.insert("rag_sources".into(), GridVal::list(srcs));
+                    }
+                }
+            }
+        }
+        enriched_body = GridVal::map(req_map).to_json();
+    }
+    match call_llm_worker(&model_dir, &enriched_body) {
+        Ok(resp_json) => {
+            let st = if resp_json.contains("\"ok\":false") { "500 Internal Server Error" } else { "200 OK" };
+            write_simple_json(writer, st, &resp_json);
+        }
+        Err(e) => {
+            let msg = format!("{{\"ok\":false,\"model\":\"TF12-v10-1.5B-HQ4-LoRA\",\"zero_python\":true,\"error\":\"{e}\"}}");
+            write_simple_json(writer, "500 Internal Server Error", &msg);
+        }
+    }
 }
 
 pub fn handle_http_conn(mut stream: TcpStream, fab: &mut GridFabric, transport: &str) {

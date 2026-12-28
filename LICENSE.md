@@ -14,7 +14,7 @@
 
 ## Definitions
 
-- **"Software"** means the K12 Cellware software, executable `<= 12 KB` capsules, `K12F v2` cold stores, WebAssembly runtime (`k12_vm.wasm`), stage-0 host kernel, documentation, and related tooling distributed in this repository or via https://k12.beto.group/ (excluding separate `BETO.888` Core Releases that explicitly carry an MIT License notice).
+- **"Software"** means the K12 Cellware software, executable `<= 12 KB` capsules, `K12F v1–v5` cold stores, WebAssembly runtime (`k12_vm.wasm`), stage-0 host kernel (`k12_pure`), `TF12-v10` Pure-Rust inference engine, `HL12`/`PR12`, `TIR12`, `TR12`, `SG12`, `SL12`, `BG12`, `SA12`, `S3D12`, `RB12`, `MS12`, documentation, and related tooling distributed in this repository or via https://k12.beto.group/ (excluding separate `BETO.888` Core Releases that explicitly carry an MIT License notice). Optional external third-party base model weights (such as `tf12_v10_*.bin` / `tokenizer.json`, not bundled in this repository) remain governed by their respective upstream licenses.
 - **"Noncommercial Purpose"** means any use that is not primarily intended for or directed towards commercial advantage, monetary compensation, institutional or government operations, defense contracting, or paid service delivery.
 - **"Hosted Service"** means making all or a substantial portion of the Software available to third parties over a network as a managed, cloud, API, SaaS, or hosted offering whose primary value derives from the Software.
 

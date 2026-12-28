@@ -1,9 +1,9 @@
 # K12 Cellware: From a Sub-12 KB Pure-Rust Sovereign Stack to a 100% Pure-Grid Neuro-Symbolic Runtime
 
 **Author:** BETO GROUP LLC (d/b/a BETO.GROUP) — https://k12.beto.group/  
-**Date:** December 27, 2026  
-**Version:** 4.2 (Unified Phase I + Phase II Architecture Paper — `v3.2.0`)  
-**Repository:** https://github.com/beto-group/k12-cellware (`v3.2.0`)  
+**Date:** December 28, 2026  
+**Version:** 4.3 (Unified Phase I + Phase II Architecture Paper — `v3.3.0`)  
+**Repository:** https://github.com/beto-group/k12-cellware (`v3.3.0`)  
 **Terms & License:** https://k12.beto.group/terms (`LICENSE.md`, Terms v8)
 
 ---
@@ -457,3 +457,55 @@ In `v1.4.0`, K12 Cellware achieved **Stage-1 Self-Hosting**:
 ### AC.4 Zero-Install Browser Mesh Worker (`#w-bw` in `/app/lab/`)
 - Added **`Join Mesh (Browser Worker)`** (`#w-bw`) in `LB12_UI` + `LB12_JS_C`: fetches `FP12` WASM (`/api/fp12/wasm`), registers/polls `/api/mesh/{register,open,job,claim}`, computes disjoint `FP12` slices in-browser, signs receipts via WebCrypto `SHA-256` (`XS12|key|json`), and submits to `/api/mesh/submit` with zero installation.
 - **Live QA (`QA12::verify-live`):** Expanded to **`38/38` live HTTPS routes = `200 OK`**.
+
+---
+
+## Appendix AD: `v3.3.0` — Pure-Rust `TF12-v10` `1.5B` AVX2+RAG Engine, Zero-SGD Closed-Form `HL12`/`PR12` Perception, `TIR12` Multi-Turn Reasoning, Fail-Closed `TR12_HL` & Non-Destructive `--merge-runtime`
+
+`v3.3.0` expands the Pure-Grid fabric to **`207` executable `<= 12,000 B` cells** across all `12/12` spheres (`K12F v5`, `1,863,343 B` / `1.78 MB`, `232.87×` word / `56.47×` source dedup, `k12_vm.wasm` `334,943 B`, `5,680` non-test Stage-0 LOC across `src/{main,vm,host,llm}.rs`, `max_capsule_bytes: 11,950 B`, `0` cells near/over `12,000 B`, `645 × 2 = 1,290` grid tests PASS, `BD12_PURE 128/128`, `LB12_B 100/100` with `0` provenance leaks, `LB12_D` **`142/142`** blind evals, `QA12` `38/38` live HTTPS routes). Only complete, verified, zero-Python components are included in the public `v3.3.0` release.
+
+### AD.1 Pure-Rust `TF12-v10` (`Qwen2.5-1.5B-Instruct` HQ4+LoRA) Inference Engine (`src/llm.rs`)
+- **Zero-crate, `std`-only Rust engine (`POST /api/llm/generate`, `--llm-worker`, `--llm-gen`):** Runs in an auto-idle-evicting subprocess (`--idle 180`), keeping `k12-pure.service` MainPID RSS at **`76,596 KB` (~75 MB)** while `--llm-worker` uses **`988,844 KB` (~966 MB)** only during active inference.
+- **Optimization Stack (all verified by Rust unit tests `24/24` on Mac ARM64 & VPS AMD EPYC):**
+  1. Persistent `WorkPool` (condvar + epoch barrier across 4 threads, eliminating `197` `std::thread::scope` spawns per token) + `ScratchBuf` reuse (zero per-token `Vec` allocations).
+  2. `QuantX` activation packing + `x86_64` AVX2 `_mm256_maddubs_epi16` / `_mm256_madd_epi16` kernels for Q4 weights (`64` weights/iter, overflow-proof `4×` `i16` accumulation headroom) and `lm_head` `i8` embeddings (`eu = row ^ 0x80`, `xq ∈ [-63..63]`, max `32,130 ≤ 32,767`), with unrolled `scalar-i8` fallback on ARM64.
+  3. Batched prompt prefill (`q4_lora_matmul_batch`, `PREFILL_CHUNK = 16`, reading each Q4 row once per chunk instead of once per token).
+  4. `CL12` BM25 RAG auto-injection in `handle_llm_gen` (enabled by default, disable with `"rag": false`; up to 3 snippets × `100` chars with `coverage >= 0.75` and `score >= 3.0`, skipping noisy matches).
+- **Live VPS Benchmarks (4-core AMD EPYC, AVX2):**
+
+| Prompt | Engine | `prompt_tok` | `prefill_ms` | `decode_ms` | `elapsed_ms` | `decode_tok/s` | `rag_used` |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| `"List 3 benefits of Pure Rust."` | Scalar Rust (baseline) | 16 | — | — | `52,391` | `0.61` (total) | `false` |
+| `"List 3 benefits of Pure Rust."` | AVX2 + `WorkPool` | 16 | `2,328` | `2,054` | `4,382` | `6.82` | `false` |
+| `"List 3 benefits of Pure Rust."` | **+ Batched Prefill** | 16 | **`618`** | `2,556` | **`3,175`** (`16.5×`) | `5.48` (`4.72` total) | `false` (`0` hits) |
+| `"What is K12?"` (warm + RAG) | AVX2 + `WorkPool` | 203 | `29,212` | `3,135` | `32,347` | `5.74` | `true` (`3` hits) |
+| `"What is K12?"` (warm + RAG) | **+ Batched Prefill + Tighter RAG** | 136 | **`5,481`** (`5.33×`) | `4,116` | **`9,597`** (`3.37×`) | `5.83` (`2.60` total) | `true` (`3` hits) |
+| `"What is K12?"` (cold + RAG) | **+ Batched Prefill + Tighter RAG** | 136 | **`7,200`** (`4.29×`) | `3,350` | **`10,551`** | **`7.16`** (`11.7×`) | `true` (`3` hits) |
+
+- Before RAG grounding, `"What is K12?"` hallucinated (`"12-key capital letter..."`). After `CL12` BM25 injection, it grounded cleanly onto K12 Cellware docs (`what is the 12,288 B capsule ceiling?`, `k12_rv12_riscv_doc`, canonical architecture doc) — returning `"K12 is K12 Cellware, a pure-VR32I RISC-V CPU emulator and compiler."` (minor `1.5B` typo `VR32I` vs `RV32I` noted honestly). On general prompts (`"List 3 benefits of Pure Rust."`), RAG cleanly stayed off (`rag_hits: 0`).
+
+### AD.2 Closed-Form Heuristic Learning (`HL12`/`HL12_B`) & Zero-NN Perception (`PR12`)
+- **Stage-0 Linear Algebra Primitives (`src/vm.rs`, native + `wasm32`):** Added `mat-mul`, `mat-solve` (Gaussian elimination with partial pivoting), and `mat-ns-sqrt` (coupled Newton-Schulz SPD matrix square root).
+- **`HL12` (`8,362 B`) + `HL12_B` (`11,492 B`, Sphere 9):** Zero-SGD closed-form classification over the 12 Kathara spheres (`29` train / `12` unseen heldout): ridge **`96.55%` train / `93.10%` LOO / `91.67%` heldout** (matching `NN12` `91.67%`), `krr1` LOO **`96.55%`**, and a `5`-bit MDL rule cartridge in **`600 B`** (`12` rules, `96.55%`, `45.53` bits saved).
+- **`PR12` (`6,931 B`, Sphere 9, `GET /api/percept/status`):** Zero-NN, zero-ONNX raw-signal perception. On `16 kHz` audio (`24` train / `12` test, 4 classes), resolved DFT ridge scored **`1.00` LOO / `1.00` test** (`120 B` MDL, `0.6667` test). On `8×8` raw pixel grids (`24` train / `12` test, 4 classes), ridge scored **`1.00` LOO / `1.00` test** and MDL compressed to **`96 B`** (`3` rules, **`1.00` test**).
+
+### AD.3 `TIR12` Multi-Turn Tool-Integrated Reasoning & Fail-Closed `TR12_HL`
+- **`TIR12` (`9,033 B`, Sphere 6, `GET /api/tir/status`, `POST /api/tir/run`) + `NM12`:** Gates compute via `BG12` (skips TIR on greetings/trivial queries), chains multi-turn expressions via `$prev`, self-corrects prose/word numbers, and verifies `RS12_B` WASM output. Live VPS bench: **`10/10` (`100%`, `fast_skipped: true`, `repairs_triggered: 1`)**.
+- **`TR12_HL` (`5,871 B`, Sphere 12, `GET /api/trade/hl`, `paper_only: true`):** Causal 5-factor walk-forward quant gate (`123` train / `41` OOS bars on Kraken). Because `train_loo_r2` was negative (`-0.028` to `-0.053`), MDL honestly fit **`0` rules (`20 B`)** and stayed **`100%` cash** (`41/41` bars, `0%` drawdown, `live_ready: false`).
+
+### AD.4 `LB12_D` (`142/142`), `SL12_INGEST` (`9+` Signals), `--merge-runtime` & Native `--mesh-worker`
+- **`LB12_D` (`3,277 B`, Sphere 10):** Un-saturates `LB12` (`130 → 142/142`, `0` leak, Tier 5) with 12 harder blind cases spanning `TIR12`, `HL12`, `HL12_B`, `PR12`, `TR12_HL`, and `RS12_B` loop+branch WASM compilation.
+- **`SL12_INGEST` (`8,763 B`, Sphere 8) + `SL12` (`11,863 B`):** Default `collect-episodes` grew `6 → 9` live telemetry sources (adding `TIR12`, `HL12`, `PR12`), plus optional `live_web: true` calling `BR12_FIND::search-primary` (verified `10` episodes live on VPS).
+- **`--merge-runtime` (`src/main.rs`) & `BD12::hot-deploy`:** Non-destructive cold-store merges preserve all `PAT_*` grids plus `SL12.{episodic_bank,night_journal}`, `TR12_REGIME.paper_ledger`, `TR12_CARRY.ledger`, `CT12` epochs, `LB12` tier/receipt, `MS12_PEER.{peers,jobs}`, `LN12` meanings/queries, and `CL12` docs (when live `doc_count` > code `doc_count`). Verified live VPS deploys preserved `cycle_seq` (`15 → 18 → 20`) instead of resetting to `1`.
+- **Native Zero-Python `--mesh-worker` (`src/main.rs`) + `http-fetch-many` (`src/host.rs`):** Replaces legacy script wrappers with a direct Rust worker daemon (`mac-arm64` verified registered & completing `MS12_PEER` slices on VPS) plus bounded concurrent URL fetching (up to 8 URLs via `std::thread::scope` with pre+post SSRF/`TL12` checks).
+
+### AD.5 Security, Legal & Zero-Loss Hardening (`v3.3.0`)
+- **Lease-Gated Persistence (`WB12_F`, `WB12_G`, `MC12`, `SG12`):** Public `persist: true` mutations on `/api/brain/{episode,ingest,night-cycle}`, `/api/trade/carry/poll`, and `/api/trade/ledger/record` now enforce `MC12::check-lease` (`403 lease_required` without a valid `SG12` lease); read-only dry-runs (`persist: false`) remain available.
+- **LLM Input & Prompt-Injection Defense (`src/host.rs`, `HHJ12`):** `handle_llm_gen` strips caller-supplied `context`/`rag_hits`/`rag_sources` (preventing system-prompt spoofing), bounds prompt length (`<= 2,000` chars) and `max_tokens` (`1..=128`), and inspects every prompt with `HHJ12::inspect-prompt` (`403 hhj12_prompt_blocked` on flagged input).
+- **Expanded Core Protection & Legal Coverage (`CT12`, `LD12_LEGAL`, `LICENSE.md`):** `CT12::protected` covers `32` core security/routing/governance grids; `--merge-runtime` preserves `MC12.require_lease` and `MC12.lease_secret` across deploys; `LD12_LEGAL` and `LICENSE.md` (Terms v8: `PolyForm-Noncommercial-1.0.0` + `ELv2` + `W3C TDMRep`) explicitly enumerate all `v3.3.0` modules and note upstream licensing for optional external weights. Zero-secret scan verified clean across all release sources, docs, and the public `k12_cold.k12f`.
+
+### AD.6 Honest Scope Limits (`v3.3.0`)
+- **`TF12-v10` weights:** `tf12_v10_{embed,l0..l27,lora}.bin` and `tokenizer.json` are optional external runtime assets (not bundled inside the `~1.5 MB` `k12_cold.k12f` store). On CPU (`4`-core EPYC), a `1.5B` model still hits `5.48–7.16 decode tok/s` and shows occasional minor `1.5B`-scale spelling drift (`VR32I` vs `RV32I`).
+- **Quant desks:** `TR12_HL`, `TR12_ALPHA`, and `TR12_CARRY` remain strictly **`paper_only: true`** with zero exchange keys until a 30-day unattended soak with `p < 0.01` on `5,000+` bars is satisfied.
+- **Public release curation:** Experimental audio/voice workflows, social-media media helpers, and native mobile app binaries remain intentionally excluded from the public `k12-cellware` `v3.3.0` repository.
+

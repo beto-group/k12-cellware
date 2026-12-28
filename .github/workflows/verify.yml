@@ -58,3 +58,11 @@ jobs:
           curl -fsS http://127.0.0.1:18092/app/lab/ | grep -q "v${VER}" || { echo "FAIL clean-room /app/lab/ missing v${VER}" >&2; exit 1; }
           curl -fsS http://127.0.0.1:18092/api/provenance | grep -q '"ok":true' || { echo "FAIL clean-room provenance" >&2; exit 1; }
           echo "PASS Clean-room install (v${VER}, 8/8 routes, verify-all OK)"
+
+      - name: Zero-secret & legal-surface gate
+        run: |
+          set -euo pipefail
+          ! grep -rnE "BEGIN.*PRIVATE KEY|sk-[a-zA-Z0-9]{20}|ghp_[a-zA-Z0-9]{20}|AKIA[0-9A-Z]{16}|glpat-[a-zA-Z0-9_-]{20}" src/ PAPER.md README.md LICENSE.md PLAYBOOK.md LAUNCH.md || { echo "SECRET_LEAK_TEXT" >&2; exit 1; }
+          ! grep -aqE "BEGIN.*PRIVATE KEY|AKIA[0-9A-Z]{16}|ghp_[a-zA-Z0-9]{20}" k12_cold.k12f || { echo "SECRET_LEAK_COLD" >&2; exit 1; }
+          grep -q "PolyForm Noncommercial" LICENSE.md
+          echo "PASS Zero-secret & legal-surface gate"

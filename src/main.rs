@@ -6,6 +6,9 @@ mod vm;
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg_attr(k12_lib, allow(dead_code))]
 mod host;
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(k12_lib, allow(dead_code))]
+mod llm;
 #[cfg(all(k12_lib, target_arch = "wasm32"))]
 mod wasm_abi {
     use std::cell::RefCell;
@@ -421,6 +424,214 @@ fn safe_relpath(rel: &str) -> bool {
     true
 }
 #[cfg(not(k12_lib))]
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+fn is_meaningful_runtime(v: &crate::vm::GridVal) -> bool {
+    use crate::vm::GridVal;
+    match v {
+        GridVal::Null => false,
+        GridVal::Str(s) => {
+            let t = s.trim();
+            !t.is_empty() && t != "[]" && t != "{}"
+        }
+        GridVal::List(xs) => !xs.is_empty(),
+        GridVal::Map(m) => !m.is_empty(),
+        _ => true,
+    }
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+pub fn merge_runtime_fabrics(code: &mut crate::vm::GridFabric, live: &mut crate::vm::GridFabric) -> (usize, Vec<String>) {
+    let mut pat_count = 0usize;
+    let mut preserved = Vec::new();
+    let pat_ids: Vec<String> = live.grids.keys().filter(|k| k.starts_with("PAT_")).cloned().collect();
+    for id in pat_ids {
+        if !code.grids.contains_key(&id) {
+            if let Some(cap) = live.grids.get(&id) {
+                code.grids.insert(id, cap.clone());
+                pat_count += 1;
+            }
+        }
+    }
+    let rules: &[(&str, &[&str])] = &[
+        ("SL12", &["episodic_bank", "night_journal"]),
+        ("TR12_REGIME", &["paper_ledger"]),
+        ("TR12_CARRY", &["ledger"]),
+        ("CT12", &["active_epoch", "epochs", "staged_crafts", "epoch_journal", "installed"]),
+        ("LB12", &["curriculum_tier", "tier_history", "last_receipt"]),
+        ("MS12_PEER", &["peers", "jobs"]),
+        ("LN12", &["custom_meanings", "query_bank"]),
+        ("MC12", &["require_lease", "lease_secret"]),
+    ];
+    for (gid, keys) in rules {
+        if !code.grids.contains_key(*gid) || !live.grids.contains_key(*gid) { continue; }
+        let _ = code.ensure_compiled(gid);
+        let _ = live.ensure_compiled(gid);
+        let Some(live_data) = live.grids.get(*gid).map(|g| g.data.clone()) else { continue; };
+        let Some(cg) = code.grids.get_mut(*gid) else { continue; };
+        for k in *keys {
+            let Some(lv) = live_data.get(*k) else { continue; };
+            if !is_meaningful_runtime(lv) { continue; }
+            let allow = match (*gid, *k) {
+                ("CT12", "active_epoch") | ("LB12", "curriculum_tier") => {
+                    let cv = cg.data.get(*k).map(|v| v.as_i64()).unwrap_or(0);
+                    lv.as_i64() > cv
+                }
+                ("CT12", "epochs") => {
+                    let cl = cg.data.get(*k).and_then(|v| if let crate::vm::GridVal::List(xs) = v { Some(xs.len()) } else { None }).unwrap_or(0);
+                    let ll = if let crate::vm::GridVal::List(xs) = lv { xs.len() } else { 0 };
+                    ll >= cl
+                }
+                ("MC12", "require_lease") => lv.as_bool(),
+                ("MC12", "lease_secret") => !lv.as_str_owned().trim().is_empty(),
+                _ => true,
+            };
+            if allow {
+                cg.data.insert((*k).to_string(), lv.clone());
+                preserved.push(format!("{gid}.{k}"));
+            }
+        }
+    }
+    if code.grids.contains_key("CL12") && live.grids.contains_key("CL12") {
+        let _ = code.ensure_compiled("CL12");
+        let _ = live.ensure_compiled("CL12");
+        let c_docs = code.grids.get("CL12").and_then(|g| g.data.get("doc_count")).map(|v| v.as_i64()).unwrap_or(0);
+        let l_docs = live.grids.get("CL12").and_then(|g| g.data.get("doc_count")).map(|v| v.as_i64()).unwrap_or(0);
+        if l_docs > c_docs {
+            if let Some(ld) = live.grids.get("CL12").map(|g| g.data.clone()) {
+                if let Some(cg) = code.grids.get_mut("CL12") {
+                    for k in ["entries", "hashes", "hits", "postings", "total_len", "doc_count"] {
+                        if let Some(lv) = ld.get(k) {
+                            cg.data.insert(k.to_string(), lv.clone());
+                        }
+                    }
+                    preserved.push(format!("CL12.docs({l_docs})"));
+                }
+            }
+        }
+    }
+    (pat_count, preserved)
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+pub fn mesh_exec_slice(
+    fab: &mut crate::vm::GridFabric,
+    job_id: &str,
+    peer: &str,
+    _task_type: &str,
+    slice_map: &std::collections::BTreeMap<String, crate::vm::GridVal>,
+    job_map: &std::collections::BTreeMap<String, crate::vm::GridVal>,
+) -> (i64, crate::vm::GridVal, String) {
+    use crate::vm::GridVal;
+    let slice_idx = slice_map.get("slice").or_else(|| slice_map.get("idx")).map(|v| v.as_i64()).unwrap_or(0);
+    let u_start = slice_map.get("u_start").or_else(|| slice_map.get("start")).map(|v| v.as_i64()).unwrap_or(0);
+    let domain = job_map.get("domain").map(|v| v.as_i64()).unwrap_or(1_000_000);
+    let seed = job_map.get("seed").map(|v| v.as_i64()).unwrap_or(42);
+    let dr = fab.call_grid(
+        "FP12",
+        "draw-batch",
+        &[GridVal::Int(u_start), GridVal::Int(8), GridVal::Int(domain), GridVal::Int(seed)],
+    );
+    let items: Vec<i64> = match dr {
+        Ok(GridVal::Map(m)) => m.get("items").or_else(|| m.get("samples"))
+            .and_then(|v| if let GridVal::List(xs) = v { Some(xs.iter().map(|x| x.as_i64()).collect()) } else { None })
+            .unwrap_or_default(),
+        Ok(GridVal::List(xs)) => xs.iter().map(|x| x.as_i64()).collect(),
+        _ => vec![],
+    };
+    let sum: i64 = items.iter().copied().sum();
+    let mut m = std::collections::BTreeMap::new();
+    m.insert("peer".into(), GridVal::Str(peer.to_string()));
+    m.insert("samples".into(), GridVal::Int(items.len() as i64));
+    m.insert("slice".into(), GridVal::Int(slice_idx));
+    m.insert("sum".into(), GridVal::Int(sum));
+    let payload = GridVal::map(m);
+    let key = format!("{job_id}:{peer}:{slice_idx}");
+    let digest = fab.call_grid("XS12", "entry-digest", &[GridVal::Str(key), payload.clone()])
+        .map(|v| v.as_str_owned())
+        .unwrap_or_default();
+    (slice_idx, payload, digest)
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+fn run_mesh_worker(base_url: &str, peer_id: &str, mode: &str, interval_secs: u64, cold_path: &std::path::Path) {
+    use crate::vm::{GridFabric, GridVal};
+    let base = base_url.trim_end_matches('/');
+    let mut fab = match GridFabric::open_cold(cold_path) {
+        Ok(f) => f,
+        Err(e) => { eprintln!("MESH_COLD_ERR: {e}"); std::process::exit(1); }
+    };
+    loop {
+        let _ = fab.refresh_if_stale();
+        let mut reg = std::collections::BTreeMap::new();
+        reg.insert("peer_id".into(), GridVal::Str(peer_id.to_string()));
+        reg.insert("role".into(), GridVal::Str("worker".into()));
+        reg.insert("caps".into(), GridVal::list(vec![
+            GridVal::Str("fp12".into()), GridVal::Str("xs12".into()),
+            GridVal::Str("hl12".into()), GridVal::Str("tir12".into()),
+            GridVal::Str("k12_local".into()),
+        ]));
+        reg.insert("persist".into(), GridVal::Bool(true));
+        let _ = crate::host::host_http_fetch(&format!("{base}/api/mesh/register"), Some(&GridVal::map(reg).to_json()), Some(&mut fab));
+        let open_res = crate::host::host_http_fetch(&format!("{base}/api/mesh/open"), None, Some(&mut fab));
+        let jobs: Vec<GridVal> = match open_res {
+            GridVal::Map(m) if m.get("ok").map(|v| v.as_bool()).unwrap_or(false) => {
+                let body = m.get("body").map(|v| v.as_str_owned()).unwrap_or_default();
+                match crate::vm::json_parse(&body) {
+                    Ok(GridVal::Map(jm)) => jm.get("jobs")
+                        .and_then(|v| if let GridVal::List(xs) = v { Some((**xs).clone()) } else { None })
+                        .unwrap_or_default(),
+                    _ => vec![],
+                }
+            }
+            _ => vec![],
+        };
+        let mut done: i64 = 0;
+        let open_n = jobs.len() as i64;
+        for jv in jobs {
+            let GridVal::Map(jmap) = jv else { continue };
+            let jid = jmap.get("job_id").map(|v| v.as_str_owned()).unwrap_or_default();
+            if jid.is_empty() { continue; }
+            let task_type = jmap.get("task_type").map(|v| v.as_str_owned()).unwrap_or_default();
+            let mut cl_req = std::collections::BTreeMap::new();
+            cl_req.insert("job_id".into(), GridVal::Str(jid.clone()));
+            cl_req.insert("peer_id".into(), GridVal::Str(peer_id.to_string()));
+            let cl_res = crate::host::host_http_fetch(&format!("{base}/api/mesh/claim"), Some(&GridVal::map(cl_req).to_json()), Some(&mut fab));
+            let slice_map = match cl_res {
+                GridVal::Map(cm) if cm.get("ok").map(|v| v.as_bool()).unwrap_or(false) => {
+                    let cb = cm.get("body").map(|v| v.as_str_owned()).unwrap_or_default();
+                    match crate::vm::json_parse(&cb) {
+                        Ok(GridVal::Map(pm)) if pm.get("ok").map(|v| v.as_bool()).unwrap_or(false) => {
+                            match pm.get("slice") {
+                                Some(GridVal::Map(sm)) => (**sm).clone(),
+                                _ => continue,
+                            }
+                        }
+                        _ => continue,
+                    }
+                }
+                _ => continue,
+            };
+            let (slice_idx, payload, digest) = mesh_exec_slice(&mut fab, &jid, peer_id, &task_type, &slice_map, &jmap);
+            let mut sub_req = std::collections::BTreeMap::new();
+            sub_req.insert("job_id".into(), GridVal::Str(jid.clone()));
+            sub_req.insert("peer_id".into(), GridVal::Str(peer_id.to_string()));
+            sub_req.insert("slice".into(), GridVal::Int(slice_idx));
+            sub_req.insert("payload".into(), payload);
+            sub_req.insert("xs12_digest".into(), GridVal::Str(digest.clone()));
+            sub_req.insert("persist".into(), GridVal::Bool(true));
+            let _ = crate::host::host_http_fetch(&format!("{base}/api/mesh/submit"), Some(&GridVal::map(sub_req).to_json()), Some(&mut fab));
+            done += 1;
+            println!("{{\"event\":\"mesh_submit\",\"job_id\":{},\"slice\":{},\"seal\":{}}}",
+                GridVal::Str(jid).to_json(), slice_idx, GridVal::Str(digest).to_json());
+        }
+        println!("{{\"ok\":true,\"peer\":{},\"processed\":{},\"open_jobs\":{},\"zero_python\":true}}",
+            GridVal::Str(peer_id.to_string()).to_json(), done, open_n);
+        if mode == "once" { break; }
+        std::thread::sleep(std::time::Duration::from_secs(interval_secs.max(5)));
+    }
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
 fn main() {
     use std::fs;
     use std::io::{BufRead, BufReader, Write};
@@ -723,6 +934,87 @@ fn main() {
             let listener = match TcpListener::bind(("127.0.0.1", port)) { Ok(l) => l, Err(e) => { eprintln!("BIND_ERR: {e}"); std::process::exit(1); } };
             serve_loop(listener, fab, "plain_local");
         }
+        "--source" => {
+            let Some(gid) = args.get(2) else { eprintln!("Usage: k12_pure --source <GRID> [cold]"); std::process::exit(2); };
+            let p = args.get(3).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let _ = fab.ensure_compiled(gid);
+            match fab.grids.get(gid) { Some(g) => println!("{}", g.src), None => { eprintln!("not found: {gid}"); std::process::exit(1); } }
+        }
+        "--define-file" => {
+            let mut cold = default_cold_path();
+            let mut pos_args = Vec::new();
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--cold" && i + 1 < args.len() { cold = PathBuf::from(&args[i+1]); i += 2; continue; }
+                pos_args.push(args[i].clone()); i += 1;
+            }
+            if pos_args.len() < 3 { eprintln!("Usage: k12_pure --define-file <GRID> <SPHERE> <FILE> [--cold <file>]"); std::process::exit(2); }
+            let sp: u8 = pos_args[1].parse().unwrap_or(1);
+            let src = match fs::read_to_string(&pos_args[2]) { Ok(s) => s, Err(e) => { eprintln!("DEFINE_FILE_READ_ERR: {e}"); std::process::exit(1); } };
+            let mut fab = match GridFabric::open_cold(&cold) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            match fab.define_grid_atomic(&pos_args[0], sp, &src) {
+                Ok(v) => println!("{}", v.to_json()),
+                Err(e) => { eprintln!("DEFINE_ERR: {e}"); std::process::exit(1); }
+            }
+        }
+        "--merge-runtime" => {
+            let (Some(code_p), Some(live_p), Some(out_p)) = (args.get(2), args.get(3), args.get(4)) else {
+                eprintln!("Usage: k12_pure --merge-runtime <new_code_cold> <live_runtime_cold> <out_cold>");
+                std::process::exit(2);
+            };
+            let mut code_fab = match GridFabric::open_cold(Path::new(code_p)) { Ok(f) => f, Err(e) => { eprintln!("CODE_OPEN_ERR: {e}"); std::process::exit(1); } };
+            let mut live_fab = match GridFabric::open_cold(Path::new(live_p)) { Ok(f) => f, Err(e) => { eprintln!("LIVE_OPEN_ERR: {e}"); std::process::exit(1); } };
+            let (pat_n, keys) = merge_runtime_fabrics(&mut code_fab, &mut live_fab);
+            if let Err(e) = code_fab.save_cold(Path::new(out_p)) { eprintln!("MERGE_SAVE_ERR: {e}"); std::process::exit(1); }
+            let kj: Vec<String> = keys.iter().map(|k| GridVal::Str(k.clone()).to_json()).collect();
+            println!("{{\"ok\":true,\"grids\":{},\"preserved_pat_grids\":{},\"preserved_keys\":[{}]}}", code_fab.grids.len(), pat_n, kj.join(","));
+        }
+        "--mesh-worker" => {
+            let mut cold = default_cold_path();
+            let mut interval: u64 = 15;
+            let mut pos_args = Vec::new();
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--cold" && i + 1 < args.len() { cold = PathBuf::from(&args[i+1]); i += 2; continue; }
+                if args[i] == "--interval" && i + 1 < args.len() { interval = args[i+1].parse().unwrap_or(15); i += 2; continue; }
+                pos_args.push(args[i].clone()); i += 1;
+            }
+            let base = pos_args.first().map(|s| s.as_str()).unwrap_or("https://k12.beto.group");
+            let peer = pos_args.get(1).map(|s| s.as_str()).unwrap_or("worker");
+            let mode = pos_args.get(2).map(|s| s.as_str()).unwrap_or("once");
+            run_mesh_worker(base, peer, mode, interval, &cold);
+        }
+        "--llm-worker" => {
+            let mut model_dir = crate::llm::default_llm_dir();
+            let mut idle: u64 = 180;
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--model-dir" && i + 1 < args.len() { model_dir = PathBuf::from(&args[i+1]); i += 2; continue; }
+                if args[i] == "--idle" && i + 1 < args.len() { idle = args[i+1].parse().unwrap_or(180); i += 2; continue; }
+                i += 1;
+            }
+            crate::llm::run_llm_worker(&model_dir, idle);
+        }
+        "--llm-gen" => {
+            let mut model_dir = crate::llm::default_llm_dir();
+            let mut max_tokens: i64 = 48;
+            let mut pos_args = Vec::new();
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--model-dir" && i + 1 < args.len() { model_dir = PathBuf::from(&args[i+1]); i += 2; continue; }
+                if args[i] == "--max-tokens" && i + 1 < args.len() { max_tokens = args[i+1].parse().unwrap_or(48); i += 2; continue; }
+                pos_args.push(args[i].clone()); i += 1;
+            }
+            if pos_args.is_empty() { eprintln!("Usage: k12_pure --llm-gen <prompt> [--max-tokens <n>] [--model-dir <dir>]"); std::process::exit(2); }
+            let mut req_m = std::collections::BTreeMap::new();
+            req_m.insert("prompt".into(), GridVal::Str(pos_args.join(" ")));
+            req_m.insert("max_tokens".into(), GridVal::Int(max_tokens));
+            let mut mdl_opt = None;
+            let resp = crate::llm::handle_llm_json(&GridVal::map(req_m).to_json(), &mut mdl_opt, &model_dir);
+            println!("{resp}");
+            if resp.contains("\"ok\":false") { std::process::exit(1); }
+        }
         "--serve-http-stdio" => {
             let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
             let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
@@ -763,7 +1055,7 @@ fn main() {
             }
         }
         _ => {
-            eprintln!("Usage: k12_pure [--seed <dir> <cold> | --pack-public <in> <out> | --emit-files <G> <F> <dir> | --run <G> <F> [args...] | --verify-all [cold] | --chat <p> | --call <G> <F> [args...] | --define <G> <SP> <SRC> | --mcp [cold] | --serve <port> [cold] | --serve-http-stdio [cold] | --serve-tls-plugin <cmd> <port> <cert> <key> [cold] | --serve-tls <port> <cert> <key> [cold]]");
+            eprintln!("Usage: k12_pure [--seed <dir> <cold> | --merge-runtime <code_cold> <live_cold> <out_cold> | --pack-public <in> <out> | --emit-files <G> <F> <dir> | --source <G> [cold] | --run <G> <F> [args...] | --verify-all [cold] | --chat <p> | --call <G> <F> [args...] | --define <G> <SP> <SRC> | --define-file <G> <SP> <FILE> | --mesh-worker <url> <peer> [once|loop] [--interval <s>] | --llm-worker [--model-dir <d>] [--idle <s>] | --llm-gen <p> [--max-tokens <n>] [--model-dir <d>] | --mcp [cold] | --serve <port> [cold] | --serve-http-stdio [cold] | --serve-tls-plugin <cmd> <port> <cert> <key> [cold] | --serve-tls <port> <cert> <key> [cold]]");
             std::process::exit(2);
         }
     }
@@ -948,8 +1240,8 @@ mod tests {
     #[test]
     fn http_fetch_guards_and_fetches_local() {
         let mut fab = GridFabric::open_cold(&PathBuf::from("k12_cold.k12f")).expect("open cold");
-        let priv_res = host_http_fetch_opts("https://dev.beto.group/secret", None, false, Some(&mut fab)).to_json();
-        assert!(priv_res.contains("\"blocked_private_domain\""), "{priv_res}");
+        let priv_res = host_http_fetch_opts("https://10.0.0.1/secret", None, false, Some(&mut fab)).to_json();
+        assert!(priv_res.contains("\"blocked_ssrf_host\""), "{priv_res}");
         let sch_res = host_http_fetch_opts("file:///etc/passwd", None, false, None).to_json();
         assert!(sch_res.contains("\"invalid_scheme\""), "{sch_res}");
         let meta_res = host_http_fetch_opts("http://169.254.169.254/latest", None, false, None).to_json();
@@ -1027,7 +1319,7 @@ mod tests {
             assert!(query_grid_fetch_policy(&mut fab, ok_h).media_cdn, "should allow {ok_h}");
         }
         for bad_h in [
-            "dev.beto.group",
+            "internal.private.example",
             "127.0.0.1",
             "169.254.169.254",
             "evil.com",
@@ -1090,7 +1382,7 @@ mod tests {
             assert!(!fab.call_grid("TL12", "is-allowed-asset-ct", &[GridVal::Str(bad_ct.into())]).unwrap().as_bool(), "should block {bad_ct}");
         }
         for (req_path, want_status, want_err) in [
-            ("/api/proxy/asset?u=https%3A%2F%2Fdev.beto.group%2Fx.css", "403 Forbidden", "blocked_asset_host"),
+            ("/api/proxy/asset?u=http%3A%2F%2F127.0.0.1%2Fx.css", "403 Forbidden", "blocked_asset_host"),
             ("/api/proxy/asset?u=http%3A%2F%2F169.254.169.254%2Fa.css", "403 Forbidden", "blocked_asset_host"),
             ("/api/proxy/asset?u=https%3A%2F%2Fgoogleads.g.doubleclick.net%2Fa.png", "403 Forbidden", "blocked_ad_asset"),
         ] {
@@ -1163,5 +1455,162 @@ mod tests {
         assert!(out.starts_with(b"HTTP/1.1 200 OK\r\n"));
         assert!(out.ends_with(b"\x00asm\x01\x00\x00\x00"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mesh_worker_exec_slice_fp12_and_seal() {
+        let mut fab = GridFabric::default();
+        fab.define_grid_atomic(
+            "FP12", 4,
+            r#"(grid "FP12" (sphere 4) (fn draw-batch (s c n sd) (map-of "items" (map (range 0 c) (lam (i) (+ s i))))) (test "ok" true))"#,
+        ).unwrap();
+        fab.define_grid_atomic(
+            "XS12", 4,
+            r#"(grid "XS12" (sphere 4) (fn entry-digest (k v) (sha256 (concat "XS12|" (str k) "|" (json-str v)))) (test "ok" true))"#,
+        ).unwrap();
+        let mut sm = std::collections::BTreeMap::new();
+        sm.insert("u_start".into(), GridVal::Int(10));
+        sm.insert("slice".into(), GridVal::Int(2));
+        let mut jm = std::collections::BTreeMap::new();
+        jm.insert("domain".into(), GridVal::Int(1000));
+        jm.insert("seed".into(), GridVal::Int(42));
+        let (idx, pay, dig) = crate::mesh_exec_slice(&mut fab, "j1", "mac-arm64", "fp12_tr12_verify", &sm, &jm);
+        assert_eq!(idx, 2);
+        assert_eq!(dig.len(), 64);
+        let pj = pay.to_json();
+        assert!(pj.contains("\"samples\":8") && pj.contains("\"sum\":108"));
+    }
+
+    #[test]
+    fn f16_to_f32_and_q4_lora_exact() {
+        assert!((crate::llm::f16_to_f32(0x0000) - 0.0).abs() < 1e-6);
+        assert!((crate::llm::f16_to_f32(0x3c00) - 1.0).abs() < 1e-6);
+        assert!((crate::llm::f16_to_f32(0xb800) + 0.5).abs() < 1e-6);
+        let q4 = vec![(10u8) | (7u8 << 4), (8u8) | (11u8 << 4)];
+        let sc = vec![0.5f32];
+        let x = vec![2.0f32, 4.0, 1.0, -2.0];
+        let bias = vec![1.25f32];
+        let mut lora_a = vec![0.0f32; 8 * 4];
+        lora_a[0] = crate::llm::f16_to_f32(0x3c00);
+        let mut lora_b = vec![0.0f32; 1 * 8];
+        lora_b[0] = crate::llm::f16_to_f32(0x3800);
+        let mut y = vec![0.0f32; 1];
+        crate::llm::q4_lora_matvec(&q4, &sc, Some(&bias), &lora_a, &lora_b, &x, &mut y, 4, 1);
+        assert!((y[0] - 0.25).abs() < 1e-5, "got {}", y[0]);
+    }
+
+    #[test]
+    fn q4_i8_fast_matches_f32_and_pool_works() {
+        let in_dim = 256usize;
+        let out_dim = 640usize;
+        let row_bytes = in_dim / 2;
+        let mut q4 = vec![0u8; out_dim * row_bytes];
+        let mut sc = vec![0.0f32; out_dim];
+        let mut bias = vec![0.0f32; out_dim];
+        let mut x = vec![0.0f32; in_dim];
+        let mut seed: u32 = 0x12345678;
+        let mut next = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed
+        };
+        for b in q4.iter_mut() { *b = ((next() % 16) as u8) | (((next() % 16) as u8) << 4); }
+        for i in 0..out_dim {
+            sc[i] = 0.01 + ((next() % 100) as f32) * 0.0005;
+            bias[i] = (((next() % 200) as f32) - 100.0) * 0.01;
+        }
+        for i in 0..in_dim { x[i] = (((next() % 2000) as f32) - 1000.0) * 0.001; }
+        let lora_a = vec![0.01f32; 8 * in_dim];
+        let lora_b = vec![-0.02f32; out_dim * 8];
+        let mut y_ref = vec![0.0f32; out_dim];
+        let mut y_fast = vec![0.0f32; out_dim];
+        crate::llm::q4_lora_matvec(&q4, &sc, Some(&bias), &lora_a, &lora_b, &x, &mut y_ref, in_dim, 1);
+        let mut qx = crate::llm::QuantX::new(in_dim);
+        qx.pack_q4(&x);
+        let pool = crate::llm::WorkPool::new(4);
+        crate::llm::q4_lora_matvec_fast(&q4, &sc, Some(&bias), &lora_a, &lora_b, &x, &qx, &mut y_fast, in_dim, Some(&pool), false);
+        let mut max_abs_err = 0.0f32;
+        let mut max_ref = 0.0f32;
+        for i in 0..out_dim {
+            let e = (y_ref[i] - y_fast[i]).abs();
+            if e > max_abs_err { max_abs_err = e; }
+            if y_ref[i].abs() > max_ref { max_ref = y_ref[i].abs(); }
+        }
+        assert!(max_abs_err / max_ref.max(1.0) < 0.015, "err={} ref={}", max_abs_err, max_ref);
+    }
+
+    #[test]
+    fn prefill_batch_matches_sequential() {
+        let batch = 5usize;
+        let in_dim = 128usize;
+        let out_dim = 512usize;
+        let row_bytes = in_dim / 2;
+        let mut q4 = vec![0u8; out_dim * row_bytes];
+        let mut sc = vec![0.0f32; out_dim];
+        let mut bias = vec![0.0f32; out_dim];
+        let mut xs = vec![0.0f32; batch * in_dim];
+        let mut seed: u32 = 0xCAFEBABE;
+        let mut next = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed
+        };
+        for b in q4.iter_mut() { *b = ((next() % 16) as u8) | (((next() % 16) as u8) << 4); }
+        for i in 0..out_dim {
+            sc[i] = 0.005 + ((next() % 100) as f32) * 0.0004;
+            bias[i] = (((next() % 200) as f32) - 100.0) * 0.01;
+        }
+        for v in xs.iter_mut() { *v = (((next() % 2000) as f32) - 1000.0) * 0.001; }
+        let lora_a = vec![0.008f32; 8 * in_dim];
+        let lora_b = vec![-0.015f32; out_dim * 8];
+        let mut qxs: Vec<crate::llm::QuantX> = (0..batch).map(|_| crate::llm::QuantX::new(in_dim)).collect();
+        for b in 0..batch { qxs[b].pack_q4(&xs[b * in_dim..(b + 1) * in_dim]); }
+        let pool = crate::llm::WorkPool::new(4);
+        let mut y_seq = vec![0.0f32; batch * out_dim];
+        for b in 0..batch {
+            crate::llm::q4_lora_matvec_fast(
+                &q4, &sc, Some(&bias), &lora_a, &lora_b,
+                &xs[b * in_dim..(b + 1) * in_dim], &qxs[b],
+                &mut y_seq[b * out_dim..(b + 1) * out_dim],
+                in_dim, Some(&pool), false,
+            );
+        }
+        let mut y_bat = vec![0.0f32; batch * out_dim];
+        crate::llm::q4_lora_matmul_batch(
+            &q4, &sc, Some(&bias), &lora_a, &lora_b,
+            &xs, &qxs, &mut y_bat, batch, in_dim, out_dim, Some(&pool), false,
+        );
+        let mut max_diff = 0.0f32;
+        for i in 0..(batch * out_dim) {
+            let d = (y_seq[i] - y_bat[i]).abs();
+            if d > max_diff { max_diff = d; }
+        }
+        assert!(max_diff < 1e-5, "max_diff={max_diff}");
+    }
+
+    #[test]
+    fn merge_runtime_preserves_state() {
+        let mut code = GridFabric::default();
+        let mut live = GridFabric::default();
+        code.define_grid_atomic("SL12", 8, r#"(grid "SL12" (sphere 8) (data "night_journal" "[]") (data "episodic_bank" "[]") (fn ver () 2) (test "ok" true))"#).unwrap();
+        live.define_grid_atomic("SL12", 8, r#"(grid "SL12" (sphere 8) (data "night_journal" "[{\"seq\":9}]") (data "episodic_bank" "[{\"id\":\"e1\"}]") (fn ver () 1) (test "ok" true))"#).unwrap();
+        code.define_grid_atomic("TR12_REGIME", 12, r#"(grid "TR12_REGIME" (sphere 12) (data "paper_ledger" "[]") (test "ok" true))"#).unwrap();
+        live.define_grid_atomic("TR12_REGIME", 12, r#"(grid "TR12_REGIME" (sphere 12) (data "paper_ledger" "[{\"p\":1}]") (test "ok" true))"#).unwrap();
+        code.define_grid_atomic("LB12", 10, r#"(grid "LB12" (sphere 10) (data "curriculum_tier" 1) (data "tier_history" "[]") (data "last_receipt" null) (test "ok" true))"#).unwrap();
+        live.define_grid_atomic("LB12", 10, r#"(grid "LB12" (sphere 10) (data "curriculum_tier" 5) (data "tier_history" "[{\"t\":5}]") (data "last_receipt" null) (test "ok" true))"#).unwrap();
+        code.define_grid_atomic("MC12", 8, r#"(grid "MC12" (sphere 8) (data "require_lease" false) (data "lease_secret" "") (test "ok" true))"#).unwrap();
+        live.define_grid_atomic("MC12", 8, r#"(grid "MC12" (sphere 8) (data "require_lease" true) (data "lease_secret" "topsec123") (test "ok" true))"#).unwrap();
+        live.define_grid_atomic("PAT_TEST1", 8, r#"(grid "PAT_TEST1" (sphere 8) (fn p () 42) (test "ok" true))"#).unwrap();
+        let (pat_n, keys) = crate::merge_runtime_fabrics(&mut code, &mut live);
+        assert_eq!(pat_n, 1);
+        assert!(code.grids.contains_key("PAT_TEST1"));
+        assert!(keys.iter().any(|k| k == "SL12.night_journal"));
+        assert!(keys.iter().any(|k| k == "TR12_REGIME.paper_ledger"));
+        assert!(keys.iter().any(|k| k == "LB12.curriculum_tier"));
+        assert!(keys.iter().any(|k| k == "MC12.require_lease"));
+        assert!(keys.iter().any(|k| k == "MC12.lease_secret"));
+        assert_eq!(code.grids.get("MC12").unwrap().data.get("require_lease").unwrap().as_bool(), true);
+        assert_eq!(code.grids.get("MC12").unwrap().data.get("lease_secret").unwrap().as_str_owned(), "topsec123");
+        assert_eq!(code.call_grid("SL12", "ver", &[]).unwrap().as_i64(), 2);
+        assert_eq!(code.grids.get("SL12").unwrap().data.get("night_journal").unwrap().as_str_owned(), "[{\"seq\":9}]");
+        assert_eq!(code.grids.get("LB12").unwrap().data.get("curriculum_tier").unwrap().as_i64(), 5);
     }
 }
