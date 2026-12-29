@@ -6,8 +6,8 @@
 fn dl_has_sym(path: &str, sym: &str) -> bool {
     use std::ffi::CString;
     extern "C" {
-        fn dlopen(filename: *const i8, flag: i32) -> *mut core::ffi::c_void;
-        fn dlsym(handle: *mut core::ffi::c_void, symbol: *const i8) -> *mut core::ffi::c_void;
+        fn dlopen(filename: *const std::os::raw::c_char, flag: i32) -> *mut core::ffi::c_void;
+        fn dlsym(handle: *mut core::ffi::c_void, symbol: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
     }
     const RTLD_LAZY: i32 = 1;
     let (Ok(p), Ok(s)) = (CString::new(path), CString::new(sym)) else { return false; };
@@ -22,8 +22,8 @@ fn dl_has_sym(path: &str, sym: &str) -> bool {
 fn dl_has_sym(path: &str, sym: &str) -> bool {
     use std::ffi::CString;
     extern "system" {
-        fn LoadLibraryA(name: *const i8) -> *mut core::ffi::c_void;
-        fn GetProcAddress(h: *mut core::ffi::c_void, sym: *const i8) -> *mut core::ffi::c_void;
+        fn LoadLibraryA(name: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
+        fn GetProcAddress(h: *mut core::ffi::c_void, sym: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
     }
     let (Ok(p), Ok(s)) = (CString::new(path), CString::new(sym)) else { return false; };
     unsafe {
@@ -48,8 +48,8 @@ pub fn vt_hardware_probe() -> bool {
 fn probe_cuda_devices() -> (bool, i32) {
     use std::ffi::CString;
     extern "C" {
-        fn dlopen(filename: *const i8, flag: i32) -> *mut core::ffi::c_void;
-        fn dlsym(handle: *mut core::ffi::c_void, symbol: *const i8) -> *mut core::ffi::c_void;
+        fn dlopen(filename: *const std::os::raw::c_char, flag: i32) -> *mut core::ffi::c_void;
+        fn dlsym(handle: *mut core::ffi::c_void, symbol: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
     }
     const RTLD_LAZY: i32 = 1;
     let Ok(p) = CString::new("libcuda.so.1") else { return (false, 0); };
@@ -74,8 +74,8 @@ fn probe_cuda_devices() -> (bool, i32) {
 fn probe_cuda_devices() -> (bool, i32) {
     use std::ffi::CString;
     extern "system" {
-        fn LoadLibraryA(name: *const i8) -> *mut core::ffi::c_void;
-        fn GetProcAddress(h: *mut core::ffi::c_void, sym: *const i8) -> *mut core::ffi::c_void;
+        fn LoadLibraryA(name: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
+        fn GetProcAddress(h: *mut core::ffi::c_void, sym: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
     }
     let Ok(p) = CString::new("nvcuda.dll") else { return (false, 0); };
     let (Ok(s_init), Ok(s_cnt)) = (CString::new("cuInit"), CString::new("cuDeviceGetCount")) else {
