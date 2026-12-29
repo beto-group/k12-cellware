@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v3.5.0)
+# K12 Cellware (`k12-cellware` v3.6.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -28,14 +28,25 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v3.5.0`)
-- **Executable capsules:** **`257` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,998 B`, `0` cells near/over `12,000 B`, `697 × 2 = 1,394` tests PASS, `BD12_PURE 128/128`, `LB12_B 100/100`, `ARENA12 10/10`, `QA12 JS syntax 10/10`)
-- **Native `K12F v5` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`3,010,816 B`)** each for `TF12-v5`–`TF12-v8`
-- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.95 MB` (`2,045,575 B` public)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (**`256.92x`** word-lexicon dedup, **`61.95x`** source-lexicon dedup)
-- **Browser VM (`k12_vm.wasm`):** **`~325 KB` (`332,906 B`)**, `no_std`, zero dependencies, supports `K12F v1–v5` LZ4, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`
-- **Stage-0 host kernel (`src/{main,vm,host,llm,voice,raster,vt_abi,sandbox}.rs`):** **`10,971` non-test LOC**, `std`-only bare `rustc` (**`38/38` unit tests, `0` warnings**, builds natively on **Linux x86_64/ARM64, macOS ARM64, and Windows x86_64** with zero external crates)
+## Measured Footprint (`v3.6.0`)
+- **Executable capsules:** **`260` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,998 B`, `0` cells near/over `12,000 B`, **`260/260` pre-compiled binary bytecode in `K12F v6`**, `700 × 2 = 1,400` tests PASS, `BD12_PURE 128/128`, `LB12_B 100/100`, `ARENA12 10/10`, `QA12 JS syntax 10/10`)
+- **Native `K12F v6` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`3,010,816 B`)** each for `TF12-v5`–`TF12-v8`
+- **Cold store (`k12_cold.k12f`, `K12F v6`):** **`2.66 MB` (`2,787,079 B`)** with LZ4 compression + frequency-sorted `uleb128` streams + **`BC12` pre-compiled binary cell bytecode** (**`256.87x`** word-lexicon dedup, **`62.13x`** source-lexicon dedup; zero runtime text parsing on native or WASM!)
+- **Browser VM (`k12_vm.wasm`):** **`~336 KB` (`344,456 B`)**, `no_std`, zero dependencies, supports `K12F v1–v6` LZ4 + `BC12` pre-compiled bytecode offline in browser `CacheStorage`
+- **Stage-0 host kernel (`src/{main,vm,host,llm,voice,raster,vt_abi,sandbox}.rs`):** **`10,987` non-test LOC**, `std`-only bare `rustc` (**`40/40` unit tests, `0` warnings**, builds natively on **Linux x86_64/ARM64, macOS ARM64, and Windows x86_64** with zero external crates)
 
-## Verified Release Metrics (`v3.5.0` — "8888x Leap": Apple AMX, Speculative N-Gram, `CU12`, `RS12_NAT`, `FW12`, `FLY12`, `ARENA12`)
+## Verified Release Metrics (`v3.6.0` — Universal `.k12` Format, `K12F v6` Binary Bytecode & `FORGE12` Zero-`.lisp` Self-Generator)
+- **Universal `.k12` Container (`K12\0`, `--k12 pack|inspect|unpack|load|emit`):**
+  - One 60-byte SHA-256 + LZ4 envelope representing **all 12 file kinds** (`CELL`, `DATA`, `DOC`, `CODE`, `WASM`, `BIN`, `IMG`, `AUD`, `VID`, `MESH`, `WEIGHT`, `BUNDLE`) mapped across the 12 spheres.
+  - Verified round-trip: `k12_vm.wasm` (`344,456 B`) → `k12_vm.k12` (`192,691 B`, **`1.79×`**) → bit-exact restore; `GEN12::emit-bootstrap-bundle` → `gen12_bundle.k12` (`4,293 B → 1,518 B`, **`2.83×`**); tamper detection verified by unit test.
+- **`K12F v6` Pre-Compiled Binary Cell Bytecode (`BC12` section in `src/vm.rs`):**
+  - Serializes every grid's compiled `OpId` (`#[repr(u8)]`, 100 opcodes) + `Expr` AST directly inside `k12_cold.k12f` (`260/260` grids loaded with `compiled == true` — zero `parse_sexp` at startup on both native and `k12_vm.wasm`).
+- **3 New Self-Generating Pure-Grid Modules (`<= 12 KB`, zero `.lisp` files anywhere):**
+  - **`K12FMT` (`GET /api/k12fmt/spec`, `POST /api/k12fmt/classify`):** Authoritative `.k12` spec, magic/extension classifier, header verifier, and `<= 12,288 B` Merkle shard planner.
+  - **`FORGE12` (fail-closed `403` `POST /api/forge12/build`):** Compiles Rust-like infix syntax or JSON blueprints directly into canonical cells, tests atomically, syncs `XJ12`, and persists straight to `K12F v6`.
+  - **`GEN12` (`GET /api/gen12/manifest`):** Emits authoritative build targets, format specs, and Stage-0 manifests directly from K12 (`--emit-files` / `--k12 emit`).
+  - **`FW12`:** Now recognizes universal `K12\0` (`4b313200`) magic natively inside `--sandbox`.
+- **Previous `v3.5.0` Highlights ("8888x Leap": Apple AMX, Speculative N-Gram, `CU12`, `RS12_NAT`, `FW12`, `FLY12`, `ARENA12`):**
 - **Real Apple AMX Compute (`src/vt_abi.rs`, zero-crate `dlopen` Accelerate `cblas_sgemm`):**
   - Measured on Apple Silicon MacBook (`256×256` SGEMM, `exact_match: true`, `max_abs_err: 0.000000`): **`1,573 µs → 27.1 µs` (`57.99×` faster, `1,237.0 GFLOP/s`)**.
 - **CUDA SM/PTX Driver Probe (`src/vt_abi.rs`):**

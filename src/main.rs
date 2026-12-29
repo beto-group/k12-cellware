@@ -246,7 +246,7 @@ mod mobile_ffi {
     }
     #[no_mangle]
     pub extern "C" fn k12_pure_version() -> *const c_char {
-        c"k12-pure-v3.5.0-arm64".as_ptr()
+        c"k12-pure-v3.6.0-arm64".as_ptr()
     }
     #[no_mangle]
     pub extern "C" fn k12_pure_init(cold_path: *const c_char) -> i32 {
@@ -827,7 +827,7 @@ fn main() {
             let _ = std::thread::available_parallelism();
             lock_sandbox_or_exit(true, false);
             let rep = fab.verify_all();
-            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.5.0\",\"grids\":{},\"passed\":{},\"failed\":{},\"sandbox\":{}}}",
+            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.6.0\",\"grids\":{},\"passed\":{},\"failed\":{},\"sandbox\":{}}}",
                 rep.ok, rep.grids, rep.passed, rep.failed, crate::sandbox::sandbox_status_json());
             println!();
             print_promote_guide();
@@ -848,66 +848,88 @@ fn main() {
                 rep.grids, rep.passed, rep.raw_total_bytes, rep.max_capsule_bytes, sz, fab.lexicon.stats_val().to_json(), fab.word_lexicon.stats_val().to_json());
         }
         "--pack-public" => {
-            let (Some(in_cold), Some(out_cold)) = (args.get(2), args.get(3)) else {
-                eprintln!("Usage: k12_pure --pack-public <in_cold> <out_cold>");
-                std::process::exit(2);
-            };
-            let fab = match GridFabric::open_cold(Path::new(in_cold)) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
-            let bytes = fab.pack_fabric_public();
-            let out_p = Path::new(out_cold);
-            if let Some(parent) = out_p.parent() {
-                if !parent.as_os_str().is_empty() { let _ = fs::create_dir_all(parent); }
-            }
+            let (Some(in_cold), Some(out_cold)) = (args.get(2), args.get(3)) else { eprintln!("Usage: k12_pure --pack-public <in_cold> <out_cold>"); std::process::exit(2); };
+            let fab = GridFabric::open_cold(Path::new(in_cold)).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1); });
+            let (bytes, out_p) = (fab.pack_fabric_public(), Path::new(out_cold));
+            if let Some(p) = out_p.parent().filter(|p| !p.as_os_str().is_empty()) { let _ = fs::create_dir_all(p); }
             let tmp = out_p.with_extension("k12f.pub.tmp");
-            if let Err(e) = fs::write(&tmp, &bytes).and_then(|_| fs::rename(&tmp, out_p)) {
-                eprintln!("PACK_PUBLIC_ERR: {e}");
-                std::process::exit(1);
-            }
+            if let Err(e) = fs::write(&tmp, &bytes).and_then(|_| fs::rename(&tmp, out_p)) { eprintln!("PACK_PUBLIC_ERR: {e}"); std::process::exit(1); }
             println!("{{\"ok\":true,\"grids\":{},\"bytes\":{}}}", fab.grids.len(), bytes.len());
         }
         "--emit-files" => {
-            let mut cold = default_cold_path();
-            let mut pos_args = Vec::new();
-            let mut i = 2;
-            while i < args.len() {
-                if args[i] == "--cold" && i + 1 < args.len() { cold = PathBuf::from(&args[i+1]); i += 2; continue; }
-                pos_args.push(args[i].clone()); i += 1;
-            }
-            if pos_args.len() < 3 {
-                eprintln!("Usage: k12_pure --emit-files <GRID> <FN> <OUT_DIR> [--cold <file>]");
-                std::process::exit(2);
-            }
-            let mut fab = match GridFabric::open_cold(&cold) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
-            let out_dir = Path::new(&pos_args[2]);
-            let val = match fab.call_grid(&pos_args[0], &pos_args[1], &[]) {
-                Ok(v) => v,
-                Err(e) => { eprintln!("EMIT_CALL_ERR: {e}"); std::process::exit(1); }
-            };
-            let GridVal::Map(files) = val else {
-                eprintln!("EMIT_TYPE_ERR: expected map of relpath -> content");
-                std::process::exit(1);
-            };
-            let mut count = 0usize;
+            let (mut cold, mut pos_args, mut i) = (default_cold_path(), Vec::new(), 2usize);
+            while i < args.len() { if args[i] == "--cold" && i + 1 < args.len() { cold = PathBuf::from(&args[i+1]); i += 2; continue; } pos_args.push(args[i].clone()); i += 1; }
+            if pos_args.len() < 3 { eprintln!("Usage: k12_pure --emit-files <GRID> <FN> <OUT_DIR> [--cold <file>]"); std::process::exit(2); }
+            let mut fab = GridFabric::open_cold(&cold).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1); });
+            let GridVal::Map(files) = fab.call_grid(&pos_args[0], &pos_args[1], &[]).unwrap_or_else(|e| { eprintln!("EMIT_CALL_ERR: {e}"); std::process::exit(1); }) else { eprintln!("EMIT_TYPE_ERR"); std::process::exit(1); };
+            let (out_dir, mut count) = (Path::new(&pos_args[2]), 0usize);
             for (rel, content) in files.iter() {
-                if !safe_relpath(&rel) {
-                    eprintln!("EMIT_PATH_ERR: unsafe relpath '{rel}'");
-                    std::process::exit(1);
-                }
+                if !safe_relpath(&rel) { eprintln!("EMIT_PATH_ERR: {rel}"); std::process::exit(1); }
                 let dest = out_dir.join(&rel);
-                if let Some(parent) = dest.parent() {
-                    if let Err(e) = fs::create_dir_all(parent) { eprintln!("EMIT_MKDIR_ERR: {e}"); std::process::exit(1); }
-                }
-                if let Err(e) = fs::write(&dest, content.as_str_owned().as_bytes()) {
-                    eprintln!("EMIT_WRITE_ERR: {}: {e}", dest.display());
-                    std::process::exit(1);
-                }
+                if let Some(p) = dest.parent() { if let Err(e) = fs::create_dir_all(p) { eprintln!("EMIT_MKDIR_ERR: {e}"); std::process::exit(1); } }
+                if let Err(e) = fs::write(&dest, content.as_str_owned().as_bytes()) { eprintln!("EMIT_WRITE_ERR: {e}"); std::process::exit(1); }
                 count += 1;
             }
             println!("{{\"ok\":true,\"files\":{count}}}");
         }
+        "--k12" => {
+            let sub = args.get(2).map(|s| s.as_str()).unwrap_or("");
+            let (mut cold, mut pos, mut i) = (default_cold_path(), Vec::new(), 3usize);
+            while i < args.len() { if args[i] == "--cold" && i + 1 < args.len() { cold = PathBuf::from(&args[i+1]); i += 2; continue; } pos.push(args[i].clone()); i += 1; }
+            let hx = |b: &[u8; 32]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+            let die = |m: String| -> ! { eprintln!("{m}"); std::process::exit(1); };
+            match sub {
+                "pack" if pos.len() >= 2 => {
+                    let inp = Path::new(&pos[0]);
+                    let (raw, dk, dm, dsp) = if inp.is_dir() {
+                        let mut m = std::collections::BTreeMap::new();
+                        for e in fs::read_dir(inp).into_iter().flatten().flatten() { if e.path().is_file() { if let Ok(bs) = fs::read(e.path()) { m.insert(e.file_name().to_string_lossy().to_string(), GridVal::Str(crate::vm::b64_encode(&bs))); } } }
+                        (GridVal::map(m).to_json().into_bytes(), 12u8, "application/x-k12-bundle", 12u8)
+                    } else { let bs = fs::read(inp).unwrap_or_else(|e| die(format!("K12_READ:{e}"))); let (k, _, mm, sp) = crate::vm::k12_kind_for(&pos[0], &bs); (bs, k, mm, sp) };
+                    let (kind, sp) = (pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(dk), pos.get(3).and_then(|s| s.parse().ok()).unwrap_or(dsp));
+                    let meta = format!("{{\"name\":{},\"mime\":\"{dm}\"}}", GridVal::Str(inp.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default()).to_json());
+                    let pkg = crate::vm::k12_pack_bytes(&raw, kind, sp, &meta);
+                    fs::write(&pos[1], &pkg).unwrap_or_else(|e| die(format!("K12_WRITE:{e}")));
+                    println!("{{\"ok\":true,\"kind_id\":{kind},\"kind\":\"{}\",\"sphere\":{sp},\"raw_bytes\":{},\"k12_bytes\":{},\"ratio_x\":{:.2},\"sha256\":\"{}\"}}", crate::vm::k12_kind_name(kind), raw.len(), pkg.len(), raw.len() as f64 / pkg.len().max(1) as f64, hx(&crate::vm::sha256_bytes(&raw)));
+                }
+                "inspect" if !pos.is_empty() => {
+                    let pkg = fs::read(&pos[0]).unwrap_or_else(|e| die(format!("K12_READ:{e}")));
+                    let (k, sp, meta, sh, raw) = crate::vm::k12_unpack_bytes(&pkg).unwrap_or_else(|e| die(format!("K12_ERR:{e}")));
+                    println!("{{\"ok\":true,\"magic\":\"K12\\\\0\",\"ver\":1,\"kind_id\":{k},\"kind\":\"{}\",\"sphere\":{sp},\"raw_bytes\":{},\"k12_bytes\":{},\"ratio_x\":{:.2},\"sha256\":\"{}\",\"sha256_valid\":true,\"meta\":{meta}}}", crate::vm::k12_kind_name(k), raw.len(), pkg.len(), raw.len() as f64 / pkg.len().max(1) as f64, hx(&sh));
+                }
+                "unpack" if pos.len() >= 2 => {
+                    let pkg = fs::read(&pos[0]).unwrap_or_else(|e| die(format!("K12_READ:{e}")));
+                    let (k, _, _, sh, raw) = crate::vm::k12_unpack_bytes(&pkg).unwrap_or_else(|e| die(format!("K12_ERR:{e}")));
+                    fs::write(&pos[1], &raw).unwrap_or_else(|e| die(format!("K12_WRITE:{e}")));
+                    println!("{{\"ok\":true,\"kind\":\"{}\",\"bytes\":{},\"sha256\":\"{}\"}}", crate::vm::k12_kind_name(k), raw.len(), hx(&sh));
+                }
+                "load" if !pos.is_empty() => {
+                    let pkg = fs::read(&pos[0]).unwrap_or_else(|e| die(format!("K12_READ:{e}")));
+                    let (k, sp, _, sh, raw) = crate::vm::k12_unpack_bytes(&pkg).unwrap_or_else(|e| die(format!("K12_ERR:{e}")));
+                    if k != 1 { die(format!("K12_ERR: expected kind=1, got {k}")); }
+                    let src = String::from_utf8(raw).unwrap_or_else(|_| die("K12_ERR: non_utf8_cell".into()));
+                    let gid = src.split('"').nth(1).unwrap_or("").to_string();
+                    if gid.is_empty() { die("K12_ERR: missing_grid_id".into()); }
+                    let mut fab = GridFabric::open_cold(&cold).unwrap_or_else(|e| die(e));
+                    let res = fab.define_grid_atomic(&gid, sp, &src).unwrap_or_else(|e| die(format!("K12_LOAD_ERR:{e}")));
+                    fab.save_cold(&cold).unwrap_or_else(|e| die(e));
+                    println!("{{\"ok\":true,\"grid\":\"{gid}\",\"sphere\":{sp},\"bytes\":{},\"sha256\":\"{}\",\"res\":{}}}", src.len(), hx(&sh), res.to_json());
+                }
+                "emit" if pos.len() >= 3 => {
+                    let mut fab = GridFabric::open_cold(&cold).unwrap_or_else(|e| die(e));
+                    let raw = match fab.call_grid(&pos[0], &pos[1], &[]).unwrap_or_else(|e| die(format!("K12_EMIT_ERR:{e}"))) { GridVal::Str(s) => s.into_bytes(), o => o.to_json().into_bytes() };
+                    let (kind, sp) = (pos.get(3).and_then(|s| s.parse().ok()).unwrap_or(12), pos.get(4).and_then(|s| s.parse().ok()).unwrap_or(3));
+                    let pkg = crate::vm::k12_pack_bytes(&raw, kind, sp, &format!("{{\"from\":\"{}::{}\"}}", pos[0], pos[1]));
+                    fs::write(&pos[2], &pkg).unwrap_or_else(|e| die(format!("K12_WRITE:{e}")));
+                    println!("{{\"ok\":true,\"from\":\"{}::{}\",\"kind\":\"{}\",\"raw_bytes\":{},\"k12_bytes\":{},\"sha256\":\"{}\"}}", pos[0], pos[1], crate::vm::k12_kind_name(kind), raw.len(), pkg.len(), hx(&crate::vm::sha256_bytes(&raw)));
+                }
+                _ => { eprintln!("Usage: k12_pure --k12 <pack|inspect|unpack|load|emit> ... [--cold <file>]"); std::process::exit(2); }
+            }
+        }
         "--verify-all" => {
             let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
             let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let bc_grids = fab.grids.values().filter(|g| g.compiled).count();
             let _ = std::thread::available_parallelism();
             lock_sandbox_or_exit(req_sandbox, false);
             let rep = fab.verify_all();
@@ -915,7 +937,7 @@ fn main() {
             let mut rel = match GridFabric::load_fabric(&packed) { Ok(r) => r, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
             let rep2 = rel.verify_all();
             let ok = rep.ok && rep2.ok;
-            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.5.0\",\"k12f_ver\":5,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
+            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.6.0\",\"k12f_ver\":6,\"grids\":{},\"compiled_bytecode_grids\":{bc_grids},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
                 ok, rep.grids, fab.blobs.len(), rep.passed, rep.failed, rep2.passed, rep2.failed, rep.raw_total_bytes, rep.max_capsule_bytes, packed.len(), fab.lexicon.stats_val().to_json(), fab.word_lexicon.stats_val().to_json());
             if !ok { eprintln!("FAILURES: {:?} {:?}", rep.failures, rep2.failures); std::process::exit(1); }
         }
@@ -1514,7 +1536,7 @@ mod tests {
         fab.call_grid("ST1", "bump", &[]).expect("bump");
         assert_eq!(fab.call_grid("ST1", "val", &[]).unwrap().as_i64(), 100);
         let packed = fab.pack_fabric();
-        assert_eq!(u16::from_le_bytes([packed[4], packed[5]]), 5);
+        assert_eq!(u16::from_le_bytes([packed[4], packed[5]]), 6);
         let mut rel = GridFabric::load_fabric(&packed).expect("v2 reload");
         assert_eq!(rel.call_grid("ST1", "val", &[]).unwrap().as_i64(), 100, "binary state lost");
         assert_eq!(rel.call_grid("ST1", "wid_str", &[]).unwrap().as_str_owned(), "quantum_grid", "word lexicon lost");
@@ -2500,5 +2522,29 @@ mod tests {
     fn speculative_ngram_exact_match() {
         let b = crate::llm::bench_speculative_ngram();
         assert!(b.contains("\"exact_match\":true") && !b.contains("\"accepted\":0,"), "bad spec bench: {b}");
+    }
+
+    #[test]
+    fn k12f_v6_precompiled_bytecode_roundtrip() {
+        let mut fab = GridFabric::default();
+        fab.register_source_opts("(grid \"T6\" (sphere 3) (fn sq (x) (* x x)) (test \"t\" (== (sq 7) 49)))", None, None, true).unwrap();
+        let packed = fab.pack_fabric();
+        assert_eq!(&packed[0..6], b"K12F\x06\x00");
+        let mut rel = GridFabric::load_fabric(&packed).expect("k12f v6 load");
+        assert!(rel.grids.get("T6").unwrap().compiled, "grid should reload precompiled");
+        assert_eq!(rel.call_grid("T6", "sq", &[GridVal::Int(9)]).unwrap().as_i64(), 81);
+    }
+
+    #[test]
+    fn k12_universal_container_roundtrip_and_tamper_detect() {
+        let raw = b"hello universal k12 format 8888x".repeat(4);
+        let (k, _, _, sp) = crate::vm::k12_kind_for("note.md", &raw);
+        assert_eq!(k, 3);
+        let mut pkg = crate::vm::k12_pack_bytes(&raw, k, sp, "{\"name\":\"note.md\"}");
+        let (uk, usp, meta, _, out) = crate::vm::k12_unpack_bytes(&pkg).expect("k12 unpack");
+        assert_eq!((uk, usp, out), (k, sp, raw));
+        assert!(meta.contains("note.md"));
+        pkg[30] ^= 0xff;
+        assert!(crate::vm::k12_unpack_bytes(&pkg).is_err(), "tampered .k12 must fail sha256");
     }
 }

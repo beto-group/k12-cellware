@@ -496,6 +496,7 @@ pub fn parse_sexp(src: &str) -> Result<Vec<Sexp>, String> {
     while pos < toks.len() { out.push(read_one(&toks, &tags, &mut pos)?); }
     Ok(out)
 }
+#[repr(u8)]
 #[derive(Clone, Copy, Debug)]
 pub enum OpId {
     List, MapOf, Add, Sub, Mul, Div, Rem, Pow, Sqrt, Abs, Min, Max, Clamp, Floor, Round,
@@ -507,7 +508,18 @@ pub enum OpId {
     CallGrid, GridData, GridSetData, GridMapGet, GridMapPut, GridMapPut2, GridSave, GridIds, GridMeta, GridSrc, GridDefine, TryGridDefine, GridDelete, HttpFetch, HttpFetchMany, UrlEncode,
     BlobPut, BlobGet, BlobList, BlobDel,
 }
+const ALL_OPS: [OpId; 100] = [
+    OpId::List, OpId::MapOf, OpId::Add, OpId::Sub, OpId::Mul, OpId::Div, OpId::Rem, OpId::Pow, OpId::Sqrt, OpId::Abs, OpId::Min, OpId::Max, OpId::Clamp, OpId::Floor, OpId::Round,
+    OpId::Sin, OpId::Cos, OpId::Exp, OpId::Log, OpId::Tanh, OpId::PhiFold, OpId::Vec12, OpId::Cosine, OpId::Dot, OpId::Matvec, OpId::MatvecT, OpId::VecAxpy, OpId::VecMul, OpId::OuterAdd, OpId::MatMul, OpId::MatSolve, OpId::MatNsSqrt,
+    OpId::Eq, OpId::Ne, OpId::Lt, OpId::Le, OpId::Gt, OpId::Ge, OpId::Not, OpId::Len, OpId::Get, OpId::Set, OpId::Has, OpId::Keys, OpId::Vals, OpId::Push, OpId::Concat, OpId::Slice, OpId::SortBy,
+    OpId::Map, OpId::Filter, OpId::Fold, OpId::Any, OpId::All, OpId::Contains, OpId::IndexOf, OpId::LastIndexOf, OpId::ExtractNums, OpId::EvalArith,
+    OpId::Lower, OpId::Upper, OpId::Trim, OpId::Split, OpId::Join, OpId::StartsWith, OpId::Replace, OpId::Chars, OpId::CharCode, OpId::FromCharCode, OpId::Range,
+    OpId::NowSecs, OpId::Str, OpId::Num, OpId::JsonParse, OpId::JsonStr, OpId::Sha256, OpId::Intern, OpId::Word, OpId::WordId, OpId::LexiconStats,
+    OpId::CallGrid, OpId::GridData, OpId::GridSetData, OpId::GridMapGet, OpId::GridMapPut, OpId::GridMapPut2, OpId::GridSave, OpId::GridIds, OpId::GridMeta, OpId::GridSrc, OpId::GridDefine, OpId::TryGridDefine, OpId::GridDelete, OpId::HttpFetch, OpId::HttpFetchMany, OpId::UrlEncode,
+    OpId::BlobPut, OpId::BlobGet, OpId::BlobList, OpId::BlobDel,
+];
 impl OpId {
+    fn from_u8(b: u8) -> Result<Self, String> { ALL_OPS.get(b as usize).copied().ok_or_else(|| format!("bad op {b}")) }
     fn from_name(s: &str) -> Option<Self> {
         Some(match s {
             "list" => Self::List, "map-of" => Self::MapOf,
@@ -1144,91 +1156,48 @@ impl GridFabric {
                 for col in 0..n {
                     let mut piv = col;
                     let mut best = mat_a[col][col].abs();
-                    for row in (col + 1)..n {
-                        let v = mat_a[row][col].abs();
-                        if v > best { best = v; piv = row; }
-                    }
-                    if piv != col {
-                        mat_a.swap(col, piv);
-                        mat_b.swap(col, piv);
-                    }
-                    let diag = if mat_a[col][col].abs() < 1e-12 {
-                        if mat_a[col][col] < 0.0 { -1e-12 } else { 1e-12 }
-                    } else {
-                        mat_a[col][col]
-                    };
+                    for row in (col + 1)..n { let v = mat_a[row][col].abs(); if v > best { best = v; piv = row; } }
+                    if piv != col { mat_a.swap(col, piv); mat_b.swap(col, piv); }
+                    let diag = if mat_a[col][col].abs() < 1e-12 { if mat_a[col][col] < 0.0 { -1e-12 } else { 1e-12 } } else { mat_a[col][col] };
                     for j in col..n { mat_a[col][j] /= diag; }
                     for j in 0..rhs_cols { mat_b[col][j] /= diag; }
                     for row in 0..n {
                         if row == col { continue; }
-                        let factor = mat_a[row][col];
-                        if factor == 0.0 { continue; }
-                        for j in col..n { mat_a[row][j] -= factor * mat_a[col][j]; }
-                        for j in 0..rhs_cols { mat_b[row][j] -= factor * mat_b[col][j]; }
+                        let f = mat_a[row][col]; if f == 0.0 { continue; }
+                        for j in col..n { mat_a[row][j] -= f * mat_a[col][j]; }
+                        for j in 0..rhs_cols { mat_b[row][j] -= f * mat_b[col][j]; }
                     }
                 }
-                if b_is_1d {
-                    Ok(GridVal::list(mat_b.into_iter().map(|row| {
-                        let v = row[0];
-                        GridVal::Float(if v.is_finite() { v } else { 0.0 })
-                    }).collect()))
-                } else {
-                    Ok(GridVal::list(mat_b.into_iter().map(|row| {
-                        GridVal::list(row.into_iter().map(|v| GridVal::Float(if v.is_finite() { v } else { 0.0 })).collect())
-                    }).collect()))
-                }
+                let fz = |v: f64| GridVal::Float(if v.is_finite() { v } else { 0.0 });
+                if b_is_1d { Ok(GridVal::list(mat_b.into_iter().map(|r| fz(r[0])).collect())) }
+                else { Ok(GridVal::list(mat_b.into_iter().map(|r| GridVal::list(r.into_iter().map(fz).collect())).collect())) }
             }
             OpId::MatNsSqrt => {
                 let c_rows = match r(&a, 0) { GridVal::List(rs) => rs.as_slice(), _ => &[] };
                 let n = c_rows.len().min(256);
                 if n == 0 { return Ok(GridVal::list(vec![])); }
                 let steps = a.get(1).map(|v| v.as_i64()).unwrap_or(8).clamp(1, 12) as usize;
-                let mut fnorm2 = 0.0f64;
-                let mut y = vec![vec![0.0f64; n]; n];
+                let (mut fnorm2, mut y, mut z) = (0.0f64, vec![vec![0.0f64; n]; n], vec![vec![0.0f64; n]; n]);
                 for i in 0..n {
-                    if let GridVal::List(cs) = &c_rows[i] {
-                        for j in 0..n.min(cs.len()) {
-                            let v = cs[j].as_f64();
-                            y[i][j] = v;
-                            fnorm2 += v * v;
-                        }
-                    }
+                    z[i][i] = 1.0;
+                    if let GridVal::List(cs) = &c_rows[i] { for j in 0..n.min(cs.len()) { let v = cs[j].as_f64(); y[i][j] = v; fnorm2 += v * v; } }
                 }
                 let alpha = fnorm2.sqrt().max(1e-9);
                 for i in 0..n { for j in 0..n { y[i][j] /= alpha; } }
-                let mut z = vec![vec![0.0f64; n]; n];
-                for i in 0..n { z[i][i] = 1.0; }
-                let mm = |p: &[Vec<f64>], q: &[Vec<f64>], sz: usize| -> Vec<Vec<f64>> {
-                    let mut out = vec![vec![0.0f64; sz]; sz];
-                    for i in 0..sz {
-                        for k in 0..sz {
-                            let pik = p[i][k];
-                            if pik == 0.0 { continue; }
-                            for j in 0..sz { out[i][j] += pik * q[k][j]; }
-                        }
-                    }
+                let mm = |p: &[Vec<f64>], q: &[Vec<f64>]| -> Vec<Vec<f64>> {
+                    let mut out = vec![vec![0.0f64; n]; n];
+                    for i in 0..n { for k in 0..n { let pik = p[i][k]; if pik != 0.0 { for j in 0..n { out[i][j] += pik * q[k][j]; } } } }
                     out
                 };
                 for _ in 0..steps {
-                    let zy = mm(&z, &y, n);
+                    let zy = mm(&z, &y);
                     let mut t = vec![vec![0.0f64; n]; n];
-                    for i in 0..n {
-                        for j in 0..n {
-                            t[i][j] = 0.5 * ((if i == j { 3.0 } else { 0.0 }) - zy[i][j]);
-                        }
-                    }
-                    let ny = mm(&y, &t, n);
-                    let nz = mm(&t, &z, n);
-                    y = ny;
-                    z = nz;
+                    for i in 0..n { for j in 0..n { t[i][j] = 0.5 * ((if i == j { 3.0 } else { 0.0 }) - zy[i][j]); } }
+                    let (ny, nz) = (mm(&y, &t), mm(&t, &z));
+                    y = ny; z = nz;
                 }
-                let scale = alpha.sqrt();
-                Ok(GridVal::list(y.into_iter().map(|row| {
-                    GridVal::list(row.into_iter().map(|v| {
-                        let s = v * scale;
-                        GridVal::Float(if s.is_finite() { s } else { 0.0 })
-                    }).collect())
-                }).collect()))
+                let sc = alpha.sqrt();
+                Ok(GridVal::list(y.into_iter().map(|r| GridVal::list(r.into_iter().map(|v| { let s = v * sc; GridVal::Float(if s.is_finite() { s } else { 0.0 }) }).collect())).collect()))
             }
             OpId::Eq => Ok(GridVal::Bool(r(&a, 0).deep_eq(r(&a, 1)))),
             OpId::Ne => Ok(GridVal::Bool(!r(&a, 0).deep_eq(r(&a, 1)))),
@@ -1824,9 +1793,19 @@ impl GridFabric {
             out.extend_from_slice(&(id.len() as u16).to_le_bytes()); out.extend_from_slice(id.as_bytes());
             out.extend_from_slice(&sha256_bytes(data)); out.extend_from_slice(&(data.len() as u32).to_le_bytes()); out.extend_from_slice(data);
         }
+        out.extend_from_slice(b"BC12"); out.extend_from_slice(&(self.grids.len() as u32).to_le_bytes());
+        for g in self.grids.values() {
+            let parsed_bc = if g.compiled { None } else { parse_sexp(&g.src).ok().and_then(|fs| fs.into_iter().next()).and_then(|gf| match gf { Sexp::List(items) if items.len() >= 2 => parse_grid_defs(&items, false).ok(), _ => None }) };
+            let (cs_ref, fns_ref, ts_ref) = match parsed_bc.as_ref() { Some((_, c, _, f, t)) => (c, f, t), None => (&g.conduits, &g.fns, &g.tests) };
+            put_str(&g.id, &mut out); put_uvar(cs_ref.len() as u64, &mut out); for c in cs_ref { put_str(c, &mut out); }
+            put_uvar(fns_ref.len() as u64, &mut out);
+            for (nm, cf) in fns_ref { put_str(nm, &mut out); put_uvar(cf.arity as u64, &mut out); put_uvar(cf.frame_size as u64, &mut out); put_uvar(cf.body.len() as u64, &mut out); for e in &cf.body { enc_expr(e, &mut out); } }
+            put_uvar(ts_ref.len() as u64, &mut out);
+            for (tn, ce) in ts_ref { put_str(tn, &mut out); put_uvar(ce.frame_size as u64, &mut out); enc_expr(&ce.expr, &mut out); }
+        }
         let comp = Self::lz4_pack(&out);
-        let mut v5 = Vec::with_capacity(10 + comp.len());
-        v5.extend_from_slice(b"K12F"); v5.extend_from_slice(&5u16.to_le_bytes()); v5.extend_from_slice(&(out.len() as u32).to_le_bytes()); v5.extend_from_slice(&comp); v5
+        let mut v6 = Vec::with_capacity(10 + comp.len());
+        v6.extend_from_slice(b"K12F"); v6.extend_from_slice(&6u16.to_le_bytes()); v6.extend_from_slice(&(out.len() as u32).to_le_bytes()); v6.extend_from_slice(&comp); v6
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn save_cold(&mut self, path: &Path) -> Result<(), String> {
@@ -1843,7 +1822,7 @@ impl GridFabric {
         Ok(())
     }
     pub fn load_fabric(buf: &[u8]) -> Result<Self, String> {
-        if buf.len() >= 10 && &buf[0..4] == b"K12F" && u16::from_le_bytes([buf[4], buf[5]]) == 5 {
+        if buf.len() >= 10 && &buf[0..4] == b"K12F" && matches!(u16::from_le_bytes([buf[4], buf[5]]), 5 | 6) {
             let raw_len = u32::from_le_bytes(buf[6..10].try_into().unwrap()) as usize;
             return Self::load_fabric(&Self::lz4_unpack(&buf[10..], raw_len)?);
         }
@@ -1942,6 +1921,27 @@ impl GridFabric {
                     fab.blobs.insert(id, data);
                 }
             }
+            if off + 8 <= buf.len() && &buf[off..off+4] == b"BC12" {
+                off += 4;
+                let ng = u32::from_le_bytes(buf[off..off+4].try_into().unwrap()) as usize; off += 4;
+                for _ in 0..ng {
+                    let id = get_str(buf, &mut off)?;
+                    let nc = get_uvar(buf, &mut off)? as usize;
+                    let mut cs = Vec::with_capacity(nc); for _ in 0..nc { cs.push(get_str(buf, &mut off)?); }
+                    let nf = get_uvar(buf, &mut off)? as usize;
+                    let mut fns = BTreeMap::new();
+                    for _ in 0..nf {
+                        let nm = get_str(buf, &mut off)?; let arity = get_uvar(buf, &mut off)? as usize; let fs = get_uvar(buf, &mut off)? as usize;
+                        let bl = get_uvar(buf, &mut off)? as usize;
+                        let mut body = Vec::with_capacity(bl); for _ in 0..bl { body.push(dec_expr(buf, &mut off, 0)?); }
+                        fns.insert(nm, Arc::new(CompiledFn { arity, frame_size: fs, body }));
+                    }
+                    let nt = get_uvar(buf, &mut off)? as usize;
+                    let mut tests = Vec::with_capacity(nt);
+                    for _ in 0..nt { let tn = get_str(buf, &mut off)?; let fs = get_uvar(buf, &mut off)? as usize; tests.push((tn, CompiledExpr { frame_size: fs, expr: dec_expr(buf, &mut off, 0)? })); }
+                    if let Some(g) = fab.grids.get_mut(&id) { g.conduits = cs; g.fns = fns; g.tests = tests; g.compiled = true; }
+                }
+            }
         }
         Ok(fab)
     }
@@ -1971,87 +1971,135 @@ impl GridFabric {
     }
 }
 pub fn extract_nums(s: &str) -> Vec<GridVal> {
-    let b = s.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0usize;
+    let (b, mut out, mut i) = (s.as_bytes(), Vec::new(), 0usize);
     while i < b.len() {
-        let is_neg = b[i] == b'-' && i + 1 < b.len() && b[i + 1].is_ascii_digit()
-            && (i == 0 || matches!(b[i - 1], b' ' | b'(' | b'=' | b':' | b',' | b'$'));
-        if is_neg || b[i].is_ascii_digit() {
-            let st = i;
-            if is_neg { i += 1; }
-            let mut has_dot = false;
-            while i < b.len() && (b[i].is_ascii_digit() || (b[i] == b',' && i + 1 < b.len() && b[i + 1].is_ascii_digit()) || (b[i] == b'.' && !has_dot && i + 1 < b.len() && b[i + 1].is_ascii_digit())) {
-                if b[i] == b'.' { has_dot = true; }
-                i += 1;
-            }
-            let clean: String = s[st..i].chars().filter(|&c| c != ',').collect();
-            if has_dot {
-                if let Ok(f) = clean.parse::<f64>() { out.push(GridVal::Float(f)); }
-            } else if let Ok(iv) = clean.parse::<i64>() {
-                out.push(GridVal::Int(iv));
-            }
-        } else {
-            i += 1;
-        }
+        let neg = b[i] == b'-' && i + 1 < b.len() && b[i + 1].is_ascii_digit() && (i == 0 || matches!(b[i - 1], b' ' | b'(' | b'=' | b':' | b',' | b'$'));
+        if neg || b[i].is_ascii_digit() {
+            let st = i; if neg { i += 1; } let mut dot = false;
+            while i < b.len() && (b[i].is_ascii_digit() || (b[i] == b',' && b.get(i + 1).is_some_and(u8::is_ascii_digit)) || (b[i] == b'.' && !dot && b.get(i + 1).is_some_and(u8::is_ascii_digit))) { if b[i] == b'.' { dot = true; } i += 1; }
+            let cl: String = s[st..i].chars().filter(|&c| c != ',').collect();
+            if dot { if let Ok(f) = cl.parse() { out.push(GridVal::Float(f)); } } else if let Ok(v) = cl.parse() { out.push(GridVal::Int(v)); }
+        } else { i += 1; }
     }
     out
 }
 pub fn eval_arith(raw: &str) -> Option<f64> {
     let s: String = raw.chars().filter(|c| !c.is_whitespace() && *c != ',').collect();
-    if s.is_empty() || !s.chars().any(|c| c.is_ascii_digit()) { return None; }
-    if !s.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '*' | '/' | '^' | '(' | ')' | '.')) {
-        return None;
-    }
+    if s.is_empty() || !s.chars().any(|c| c.is_ascii_digit()) || !s.chars().all(|c| c.is_ascii_digit() || matches!(c, '+'|'-'|'*'|'/'|'^'|'('|')'|'.')) { return None; }
     struct Arith<'a> { b: &'a [u8], i: usize }
     impl<'a> Arith<'a> {
-        fn expr(&mut self) -> Option<f64> {
-            let mut v = self.term()?;
-            while self.i < self.b.len() {
-                match self.b[self.i] {
-                    b'+' => { self.i += 1; v += self.term()?; }
-                    b'-' => { self.i += 1; v -= self.term()?; }
-                    _ => break,
-                }
-            }
-            Some(v)
-        }
-        fn term(&mut self) -> Option<f64> {
-            let mut v = self.power()?;
-            while self.i < self.b.len() {
-                match self.b[self.i] {
-                    b'*' => { self.i += 1; v *= self.power()?; }
-                    b'/' => { self.i += 1; let d = self.power()?; if d.abs() < 1e-18 { return None; } v /= d; }
-                    _ => break,
-                }
-            }
-            Some(v)
-        }
-        fn power(&mut self) -> Option<f64> {
-            let base = self.unary()?;
-            if self.b.get(self.i) == Some(&b'^') {
-                self.i += 1;
-                let exp = self.power()?;
-                Some(base.powf(exp))
-            } else { Some(base) }
-        }
+        fn expr(&mut self) -> Option<f64> { let mut v = self.term()?; while self.i < self.b.len() { match self.b[self.i] { b'+' => { self.i += 1; v += self.term()?; }, b'-' => { self.i += 1; v -= self.term()?; }, _ => break } } Some(v) }
+        fn term(&mut self) -> Option<f64> { let mut v = self.power()?; while self.i < self.b.len() { match self.b[self.i] { b'*' => { self.i += 1; v *= self.power()?; }, b'/' => { self.i += 1; let d = self.power()?; if d.abs() < 1e-18 { return None; } v /= d; }, _ => break } } Some(v) }
+        fn power(&mut self) -> Option<f64> { let base = self.unary()?; if self.b.get(self.i) == Some(&b'^') { self.i += 1; Some(base.powf(self.power()?)) } else { Some(base) } }
         fn unary(&mut self) -> Option<f64> {
-            if self.b.get(self.i) == Some(&b'-') { self.i += 1; return Some(-self.unary()?); }
-            if self.b.get(self.i) == Some(&b'+') { self.i += 1; return self.unary(); }
-            if self.b.get(self.i) == Some(&b'(') {
-                self.i += 1;
-                let v = self.expr()?;
-                if self.b.get(self.i) != Some(&b')') { return None; }
-                self.i += 1;
-                return Some(v);
+            match self.b.get(self.i) {
+                Some(b'-') => { self.i += 1; Some(-self.unary()?) }
+                Some(b'+') => { self.i += 1; self.unary() }
+                Some(b'(') => { self.i += 1; let v = self.expr()?; if self.b.get(self.i) != Some(&b')') { return None; } self.i += 1; Some(v) }
+                _ => { let st = self.i; while self.i < self.b.len() && (self.b[self.i].is_ascii_digit() || self.b[self.i] == b'.') { self.i += 1; } if self.i == st { None } else { std::str::from_utf8(&self.b[st..self.i]).ok()?.parse().ok() } }
             }
-            let st = self.i;
-            while self.i < self.b.len() && (self.b[self.i].is_ascii_digit() || self.b[self.i] == b'.') { self.i += 1; }
-            if self.i == st { return None; }
-            std::str::from_utf8(&self.b[st..self.i]).ok()?.parse::<f64>().ok()
         }
     }
-    let mut p = Arith { b: s.as_bytes(), i: 0 };
-    let val = p.expr()?;
-    if p.i == p.b.len() && val.is_finite() { Some(val) } else { None }
+    let mut p = Arith { b: s.as_bytes(), i: 0 }; let val = p.expr()?;
+    (p.i == p.b.len() && val.is_finite()).then_some(val)
+}
+fn put_uvar(mut v: u64, o: &mut Vec<u8>) { loop { let b = (v & 0x7f) as u8; v >>= 7; if v == 0 { o.push(b); break; } o.push(b | 0x80); } }
+fn get_uvar(b: &[u8], off: &mut usize) -> Result<u64, String> {
+    let (mut v, mut sh) = (0u64, 0u32);
+    loop { if *off >= b.len() || sh >= 64 { return Err("bad uvar".into()); } let x = b[*off]; *off += 1; v |= ((x & 0x7f) as u64) << sh; if x & 0x80 == 0 { return Ok(v); } sh += 7; }
+}
+fn put_str(s: &str, o: &mut Vec<u8>) { put_uvar(s.len() as u64, o); o.extend_from_slice(s.as_bytes()); }
+fn get_str(b: &[u8], off: &mut usize) -> Result<String, String> {
+    let l = get_uvar(b, off)? as usize; if *off + l > b.len() { return Err("trunc str".into()); }
+    let s = String::from_utf8_lossy(&b[*off..*off+l]).to_string(); *off += l; Ok(s)
+}
+fn enc_expr(e: &Expr, o: &mut Vec<u8>) {
+    match e {
+        Expr::Null => o.push(0), Expr::Bool(v) => { o.push(1); o.push(*v as u8); }
+        Expr::Int(i) => { o.push(2); o.extend_from_slice(&i.to_le_bytes()); }
+        Expr::Float(f) => { o.push(3); o.extend_from_slice(&f.to_le_bytes()); }
+        Expr::Str(s) => { o.push(4); put_str(s, o); }
+        Expr::Local(s) => { o.push(5); put_uvar(*s as u64, o); }
+        Expr::Unbound(s) => { o.push(6); put_str(s, o); }
+        Expr::Quote(v) => { o.push(7); encode_val(v, o); }
+        Expr::Do(es) => { o.push(8); put_uvar(es.len() as u64, o); for x in es { enc_expr(x, o); } }
+        Expr::If(c, t, el) => { o.push(9); enc_expr(c, o); enc_expr(t, o); o.push(el.is_some() as u8); if let Some(x) = el { enc_expr(x, o); } }
+        Expr::Cond(bs) => { o.push(10); put_uvar(bs.len() as u64, o); for (c, v) in bs { enc_expr(c, o); enc_expr(v, o); } }
+        Expr::And(es) => { o.push(11); put_uvar(es.len() as u64, o); for x in es { enc_expr(x, o); } }
+        Expr::Or(es) => { o.push(12); put_uvar(es.len() as u64, o); for x in es { enc_expr(x, o); } }
+        Expr::Let { bindings, body } => { o.push(13); put_uvar(bindings.len() as u64, o); for (s, x) in bindings { put_uvar(*s as u64, o); enc_expr(x, o); } put_uvar(body.len() as u64, o); for x in body { enc_expr(x, o); } }
+        Expr::Lam { arity, frame_size, captures, body } => { o.push(14); put_uvar(*arity as u64, o); put_uvar(*frame_size as u64, o); put_uvar(captures.len() as u64, o); for (a, b) in captures { put_uvar(*a as u64, o); put_uvar(*b as u64, o); } put_uvar(body.len() as u64, o); for x in body.iter() { enc_expr(x, o); } }
+        Expr::Op(op, args) => { o.push(15); o.push(*op as u8); put_uvar(args.len() as u64, o); for x in args { enc_expr(x, o); } }
+        Expr::LocalCall(nm, args) => { o.push(16); put_str(nm, o); put_uvar(args.len() as u64, o); for x in args { enc_expr(x, o); } }
+    }
+}
+fn dec_expr(b: &[u8], off: &mut usize, d: u8) -> Result<Expr, String> {
+    if d > 96 || *off >= b.len() { return Err("bc depth/eof".into()); }
+    let tag = b[*off]; *off += 1;
+    let dv = |b: &[u8], off: &mut usize| -> Result<Vec<Expr>, String> { let n = get_uvar(b, off)? as usize; let mut v = Vec::with_capacity(n.min(64)); for _ in 0..n { v.push(dec_expr(b, off, d + 1)?); } Ok(v) };
+    Ok(match tag {
+        0 => Expr::Null,
+        1 => { if *off >= b.len() { return Err("trunc bool".into()); } let v = b[*off] != 0; *off += 1; Expr::Bool(v) }
+        2 => { if *off + 8 > b.len() { return Err("trunc i64".into()); } let v = i64::from_le_bytes(b[*off..*off+8].try_into().unwrap()); *off += 8; Expr::Int(v) }
+        3 => { if *off + 8 > b.len() { return Err("trunc f64".into()); } let v = f64::from_le_bytes(b[*off..*off+8].try_into().unwrap()); *off += 8; Expr::Float(v) }
+        4 => Expr::Str(get_str(b, off)?),
+        5 => Expr::Local(get_uvar(b, off)? as usize),
+        6 => Expr::Unbound(get_str(b, off)?),
+        7 => Expr::Quote(decode_val(b, off, 0)?),
+        8 => Expr::Do(dv(b, off)?),
+        9 => { let c = dec_expr(b, off, d + 1)?; let t = dec_expr(b, off, d + 1)?; if *off >= b.len() { return Err("trunc if".into()); } let has = b[*off] != 0; *off += 1; let el = if has { Some(Box::new(dec_expr(b, off, d + 1)?)) } else { None }; Expr::If(Box::new(c), Box::new(t), el) }
+        10 => { let n = get_uvar(b, off)? as usize; let mut v = Vec::with_capacity(n.min(32)); for _ in 0..n { v.push((dec_expr(b, off, d + 1)?, dec_expr(b, off, d + 1)?)); } Expr::Cond(v) }
+        11 => Expr::And(dv(b, off)?),
+        12 => Expr::Or(dv(b, off)?),
+        13 => { let nb = get_uvar(b, off)? as usize; let mut bs = Vec::with_capacity(nb.min(32)); for _ in 0..nb { bs.push((get_uvar(b, off)? as usize, dec_expr(b, off, d + 1)?)); } Expr::Let { bindings: bs, body: dv(b, off)? } }
+        14 => { let arity = get_uvar(b, off)? as usize; let fs = get_uvar(b, off)? as usize; let nc = get_uvar(b, off)? as usize; let mut cs = Vec::with_capacity(nc.min(32)); for _ in 0..nc { cs.push((get_uvar(b, off)? as usize, get_uvar(b, off)? as usize)); } Expr::Lam { arity, frame_size: fs, captures: cs, body: Arc::new(dv(b, off)?) } }
+        15 => { if *off >= b.len() { return Err("trunc op".into()); } let op = OpId::from_u8(b[*off])?; *off += 1; Expr::Op(op, dv(b, off)?) }
+        16 => Expr::LocalCall(get_str(b, off)?, dv(b, off)?),
+        _ => return Err(format!("bad bc tag {tag}")),
+    })
+}
+pub fn k12_kind_name(k: u8) -> &'static str {
+    match k { 1=>"CELL", 2=>"DATA", 3=>"DOC", 4=>"CODE", 5=>"WASM", 6=>"BIN", 7=>"IMG", 8=>"AUD", 9=>"VID", 10=>"MESH", 11=>"WEIGHT", 12=>"BUNDLE", _=>"UNKNOWN" }
+}
+pub fn k12_kind_for(name: &str, raw: &[u8]) -> (u8, &'static str, &'static str, u8) {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if raw.starts_with(b"\0asm") || ext == "wasm" { return (5, "WASM", "application/wasm", 3); }
+    if raw.starts_with(b"\x7fELF") || raw.starts_with(b"MZ") || matches!(ext.as_str(), "bin"|"elf"|"exe"|"so"|"dylib") { return (6, "BIN", "application/octet-stream", 3); }
+    if raw.starts_with(b"\x89PNG") || raw.starts_with(b"\xff\xd8") || matches!(ext.as_str(), "png"|"jpg"|"jpeg"|"svg"|"gif") { return (7, "IMG", "image/png", 9); }
+    if matches!(ext.as_str(), "k12g"|"cell") || raw.starts_with(b"(grid ") { return (1, "CELL", "application/x-k12-cell", 3); }
+    match ext.as_str() {
+        "json"|"jsonl"|"csv"|"toml"|"yml"|"yaml" => (2, "DATA", "application/json", 8),
+        "md"|"txt"|"pdf"|"html"|"xml" => (3, "DOC", "text/markdown", 7),
+        "rs"|"js"|"ts"|"css"|"ptx"|"msl"|"wgsl"|"sql" => (4, "CODE", "text/plain", 3),
+        "wav"|"mp3"|"ogg"|"flac"|"m4a" => (8, "AUD", "audio/wav", 9),
+        "mp4"|"mov"|"webm"|"mkv" => (9, "VID", "video/mp4", 9),
+        "obj"|"stl"|"glb"|"gltf" => (10, "MESH", "model/gltf-binary", 9),
+        "gguf"|"onnx"|"safetensors"|"q4" => (11, "WEIGHT", "application/octet-stream", 8),
+        "k12" => (12, "BUNDLE", "application/x-k12-bundle", 12),
+        _ => (6, "BIN", "application/octet-stream", 3),
+    }
+}
+pub fn k12_pack_bytes(raw: &[u8], kind: u8, sphere: u8, meta_json: &str) -> Vec<u8> {
+    let comp = GridFabric::lz4_pack(raw);
+    let mb = meta_json.as_bytes();
+    let mut o = Vec::with_capacity(60 + mb.len() + comp.len());
+    o.extend_from_slice(b"K12\0"); o.push(1); o.push(1); o.push(kind.clamp(1, 12)); o.push(sphere.clamp(1, 12));
+    o.extend_from_slice(&(raw.len() as u64).to_le_bytes()); o.extend_from_slice(&(comp.len() as u64).to_le_bytes());
+    o.extend_from_slice(&(mb.len() as u32).to_le_bytes()); o.extend_from_slice(&sha256_bytes(raw));
+    o.extend_from_slice(mb); o.extend_from_slice(&comp); o
+}
+pub fn k12_unpack_bytes(buf: &[u8]) -> Result<(u8, u8, String, [u8; 32], Vec<u8>), String> {
+    if buf.len() < 60 || &buf[0..4] != b"K12\0" { return Err("bad_k12_magic".into()); }
+    let (ver, flags, kind, sphere) = (buf[4], buf[5], buf[6], buf[7]);
+    if ver != 1 || !(1..=12).contains(&kind) { return Err("bad_k12_header".into()); }
+    let raw_len = u64::from_le_bytes(buf[8..16].try_into().unwrap()) as usize;
+    let pay_len = u64::from_le_bytes(buf[16..24].try_into().unwrap()) as usize;
+    let meta_len = u32::from_le_bytes(buf[24..28].try_into().unwrap()) as usize;
+    let hdr_sha: [u8; 32] = buf[28..60].try_into().unwrap();
+    if 60 + meta_len + pay_len > buf.len() { return Err("trunc_k12".into()); }
+    let meta = String::from_utf8_lossy(&buf[60..60+meta_len]).to_string();
+    let pay = &buf[60+meta_len..60+meta_len+pay_len];
+    let raw = if flags & 1 != 0 { GridFabric::lz4_unpack(pay, raw_len)? } else { pay.to_vec() };
+    if sha256_bytes(&raw) != hdr_sha { return Err("k12_sha256_mismatch".into()); }
+    Ok((kind, sphere, meta, hdr_sha, raw))
 }

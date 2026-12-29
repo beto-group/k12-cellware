@@ -1,4 +1,4 @@
-# Security Policy (`K12 Cellware v3.5.0+`)
+# Security Policy (`K12 Cellware v3.6.0+`)
 
 K12 Cellware follows a **kernel-sandboxable, fail-closed by default** security model. You do **not** need Docker or a multi-GB VM to evaluate K12 safely on your machine.
 
@@ -59,6 +59,7 @@ Lease-gated when `MC12.require_lease` is `true`:
 - `POST /api/mesh/register`, `/api/mesh/job`, `/api/mesh/submit`, `/api/mesh/import`
 - `POST /api/studio/generations` (when `persist: true`; `persist: false` returns ephemeral in-memory previews)
 - `POST /api/fly12/distill` (fail-closed `403 lease_required` without valid lease; read-only `/api/fly12/refute`, `/api/fly12/status`, `/api/arena/bench`, `/api/cu12/spec`, `/api/fw/triage`, `/api/rs12/native` reject syscall/privileged opcodes and never mutate state)
+- `POST /api/forge12/build` (fail-closed `403 lease_required` without valid lease; read-only `/api/k12fmt/spec`, `/api/k12fmt/classify`, `/api/gen12/manifest` never mutate state; universal `.k12` files verify SHA-256 before unpacking or loading)
 - `POST /api/voice/profiles`, `POST /api/voice/profiles/delete`
 - `POST /api/brain/night-cycle`, `/api/brain/episode`, `/api/brain/ingest` (when `persist: true`)
 - `POST /api/trade/carry/poll` (`persist: true`), `POST /api/trade/ledger/record`, `POST /api/pay/set-address`

@@ -3,116 +3,62 @@
 //! without third-party crates or linker flags. Respects `--sandbox` (skips FS/`dlopen` probes).
 
 #[cfg(unix)]
-fn dl_has_sym(path: &str, sym: &str) -> bool {
-    use std::ffi::CString;
-    extern "C" {
-        fn dlopen(filename: *const std::os::raw::c_char, flag: i32) -> *mut core::ffi::c_void;
-        fn dlsym(handle: *mut core::ffi::c_void, symbol: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
-    }
-    const RTLD_LAZY: i32 = 1;
-    let (Ok(p), Ok(s)) = (CString::new(path), CString::new(sym)) else { return false; };
-    unsafe {
-        let h = dlopen(p.as_ptr(), RTLD_LAZY);
-        if h.is_null() { return false; }
-        !dlsym(h, s.as_ptr()).is_null()
-    }
+fn dl_open_lib(path: &str) -> *mut core::ffi::c_void {
+    extern "C" { fn dlopen(f: *const std::os::raw::c_char, flag: i32) -> *mut core::ffi::c_void; }
+    std::ffi::CString::new(path).map(|p| unsafe { dlopen(p.as_ptr(), 1) }).unwrap_or(core::ptr::null_mut())
 }
-
+#[cfg(unix)]
+fn dl_sym(h: *mut core::ffi::c_void, sym: &str) -> *mut core::ffi::c_void {
+    extern "C" { fn dlsym(h: *mut core::ffi::c_void, s: *const std::os::raw::c_char) -> *mut core::ffi::c_void; }
+    if h.is_null() { return core::ptr::null_mut(); }
+    std::ffi::CString::new(sym).map(|s| unsafe { dlsym(h, s.as_ptr()) }).unwrap_or(core::ptr::null_mut())
+}
 #[cfg(windows)]
-fn dl_has_sym(path: &str, sym: &str) -> bool {
-    use std::ffi::CString;
-    extern "system" {
-        fn LoadLibraryA(name: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
-        fn GetProcAddress(h: *mut core::ffi::c_void, sym: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
-    }
-    let (Ok(p), Ok(s)) = (CString::new(path), CString::new(sym)) else { return false; };
-    unsafe {
-        let h = LoadLibraryA(p.as_ptr());
-        if h.is_null() { return false; }
-        !GetProcAddress(h, s.as_ptr()).is_null()
-    }
+fn dl_open_lib(path: &str) -> *mut core::ffi::c_void {
+    extern "system" { fn LoadLibraryA(n: *const std::os::raw::c_char) -> *mut core::ffi::c_void; }
+    std::ffi::CString::new(path).map(|p| unsafe { LoadLibraryA(p.as_ptr()) }).unwrap_or(core::ptr::null_mut())
 }
+#[cfg(windows)]
+fn dl_sym(h: *mut core::ffi::c_void, sym: &str) -> *mut core::ffi::c_void {
+    extern "system" { fn GetProcAddress(h: *mut core::ffi::c_void, s: *const std::os::raw::c_char) -> *mut core::ffi::c_void; }
+    if h.is_null() { return core::ptr::null_mut(); }
+    std::ffi::CString::new(sym).map(|s| unsafe { GetProcAddress(h, s.as_ptr()) }).unwrap_or(core::ptr::null_mut())
+}
+fn dl_has_sym(path: &str, sym: &str) -> bool { !dl_sym(dl_open_lib(path), sym).is_null() }
 
 #[cfg(target_os = "macos")]
 pub fn vt_hardware_probe() -> bool {
-    if crate::sandbox::is_sandboxed() { return false; }
-    dl_has_sym("/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox", "VTCompressionSessionCreate")
+    !crate::sandbox::is_sandboxed() && dl_has_sym("/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox", "VTCompressionSessionCreate")
 }
-
 #[cfg(not(target_os = "macos"))]
-pub fn vt_hardware_probe() -> bool {
-    false
-}
+pub fn vt_hardware_probe() -> bool { false }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn probe_cuda_devices() -> (bool, i32, i32, String, bool) {
-    use std::ffi::CString;
-    extern "C" {
-        fn dlopen(filename: *const std::os::raw::c_char, flag: i32) -> *mut core::ffi::c_void;
-        fn dlsym(handle: *mut core::ffi::c_void, symbol: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
-    }
-    let Ok(p) = CString::new("libcuda.so.1") else { return (false, 0, 0, String::new(), false); };
-    let (Ok(si), Ok(sc), Ok(sv), Ok(sm), Ok(sd), Ok(sa)) = (
-        CString::new("cuInit"), CString::new("cuDeviceGetCount"), CString::new("cuDriverGetVersion"),
-        CString::new("cuModuleLoadData"), CString::new("cuDeviceGet"), CString::new("cuDeviceGetAttribute"),
-    ) else { return (false, 0, 0, String::new(), false); };
+    let lib = if cfg!(windows) { "nvcuda.dll" } else { "libcuda.so.1" };
+    let h = dl_open_lib(lib);
+    if h.is_null() { return (false, 0, 0, String::new(), false); }
+    let (pi, pc, pv, pm, pd, pa) = (dl_sym(h, "cuInit"), dl_sym(h, "cuDeviceGetCount"), dl_sym(h, "cuDriverGetVersion"), dl_sym(h, "cuModuleLoadData"), dl_sym(h, "cuDeviceGet"), dl_sym(h, "cuDeviceGetAttribute"));
+    let ptx_ready = !pm.is_null();
+    if pi.is_null() || pc.is_null() { return (true, 0, 0, String::new(), ptx_ready); }
     unsafe {
-        let h = dlopen(p.as_ptr(), 1);
-        if h.is_null() { return (false, 0, 0, String::new(), false); }
-        let (pi, pc, pv, pm, pd, pa) = (dlsym(h, si.as_ptr()), dlsym(h, sc.as_ptr()), dlsym(h, sv.as_ptr()), dlsym(h, sm.as_ptr()), dlsym(h, sd.as_ptr()), dlsym(h, sa.as_ptr()));
-        let ptx_ready = !pm.is_null();
-        if pi.is_null() || pc.is_null() { return (true, 0, 0, String::new(), ptx_ready); }
-        let cu_init: extern "C" fn(u32) -> i32 = std::mem::transmute(pi);
-        let cu_cnt: extern "C" fn(*mut i32) -> i32 = std::mem::transmute(pc);
-        if cu_init(0) != 0 { return (true, 0, 0, String::new(), ptx_ready); }
+        #[cfg(unix)] type CuInit = extern "C" fn(u32) -> i32;
+        #[cfg(unix)] type CuInt = extern "C" fn(*mut i32) -> i32;
+        #[cfg(unix)] type CuDg = extern "C" fn(*mut i32, i32) -> i32;
+        #[cfg(unix)] type CuAt = extern "C" fn(*mut i32, i32, i32) -> i32;
+        #[cfg(windows)] type CuInit = extern "system" fn(u32) -> i32;
+        #[cfg(windows)] type CuInt = extern "system" fn(*mut i32) -> i32;
+        #[cfg(windows)] type CuDg = extern "system" fn(*mut i32, i32) -> i32;
+        #[cfg(windows)] type CuAt = extern "system" fn(*mut i32, i32, i32) -> i32;
+        if std::mem::transmute::<_, CuInit>(pi)(0) != 0 { return (true, 0, 0, String::new(), ptx_ready); }
         let mut drv = 0i32;
-        if !pv.is_null() { let f: extern "C" fn(*mut i32) -> i32 = std::mem::transmute(pv); let _ = f(&mut drv); }
+        if !pv.is_null() { let _ = std::mem::transmute::<_, CuInt>(pv)(&mut drv); }
         let mut n = 0i32;
-        let cnt = if cu_cnt(&mut n) == 0 && n > 0 { n } else { 0 };
+        let cnt = if std::mem::transmute::<_, CuInt>(pc)(&mut n) == 0 && n > 0 { n } else { 0 };
         let mut sm = String::new();
         if cnt > 0 && !pd.is_null() && !pa.is_null() {
-            let cu_dg: extern "C" fn(*mut i32, i32) -> i32 = std::mem::transmute(pd);
-            let cu_at: extern "C" fn(*mut i32, i32, i32) -> i32 = std::mem::transmute(pa);
             let (mut dev, mut maj, mut min) = (0i32, 0i32, 0i32);
-            if cu_dg(&mut dev, 0) == 0 && cu_at(&mut maj, 75, dev) == 0 && cu_at(&mut min, 76, dev) == 0 {
-                sm = format!("sm_{maj}{min}");
-            }
-        }
-        (true, cnt, drv, sm, ptx_ready)
-    }
-}
-
-#[cfg(windows)]
-fn probe_cuda_devices() -> (bool, i32, i32, String, bool) {
-    use std::ffi::CString;
-    extern "system" {
-        fn LoadLibraryA(name: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
-        fn GetProcAddress(h: *mut core::ffi::c_void, sym: *const std::os::raw::c_char) -> *mut core::ffi::c_void;
-    }
-    let Ok(p) = CString::new("nvcuda.dll") else { return (false, 0, 0, String::new(), false); };
-    let (Ok(si), Ok(sc), Ok(sv), Ok(sm), Ok(sd), Ok(sa)) = (
-        CString::new("cuInit"), CString::new("cuDeviceGetCount"), CString::new("cuDriverGetVersion"),
-        CString::new("cuModuleLoadData"), CString::new("cuDeviceGet"), CString::new("cuDeviceGetAttribute"),
-    ) else { return (false, 0, 0, String::new(), false); };
-    unsafe {
-        let h = LoadLibraryA(p.as_ptr());
-        if h.is_null() { return (false, 0, 0, String::new(), false); }
-        let (pi, pc, pv, pm, pd, pa) = (GetProcAddress(h, si.as_ptr()), GetProcAddress(h, sc.as_ptr()), GetProcAddress(h, sv.as_ptr()), GetProcAddress(h, sm.as_ptr()), GetProcAddress(h, sd.as_ptr()), GetProcAddress(h, sa.as_ptr()));
-        let ptx_ready = !pm.is_null();
-        if pi.is_null() || pc.is_null() { return (true, 0, 0, String::new(), ptx_ready); }
-        let cu_init: extern "system" fn(u32) -> i32 = std::mem::transmute(pi);
-        let cu_cnt: extern "system" fn(*mut i32) -> i32 = std::mem::transmute(pc);
-        if cu_init(0) != 0 { return (true, 0, 0, String::new(), ptx_ready); }
-        let mut drv = 0i32;
-        if !pv.is_null() { let f: extern "system" fn(*mut i32) -> i32 = std::mem::transmute(pv); let _ = f(&mut drv); }
-        let mut n = 0i32;
-        let cnt = if cu_cnt(&mut n) == 0 && n > 0 { n } else { 0 };
-        let mut sm = String::new();
-        if cnt > 0 && !pd.is_null() && !pa.is_null() {
-            let cu_dg: extern "system" fn(*mut i32, i32) -> i32 = std::mem::transmute(pd);
-            let cu_at: extern "system" fn(*mut i32, i32, i32) -> i32 = std::mem::transmute(pa);
-            let (mut dev, mut maj, mut min) = (0i32, 0i32, 0i32);
-            if cu_dg(&mut dev, 0) == 0 && cu_at(&mut maj, 75, dev) == 0 && cu_at(&mut min, 76, dev) == 0 {
+            if std::mem::transmute::<_, CuDg>(pd)(&mut dev, 0) == 0 && std::mem::transmute::<_, CuAt>(pa)(&mut maj, 75, dev) == 0 && std::mem::transmute::<_, CuAt>(pa)(&mut min, 76, dev) == 0 {
                 sm = format!("sm_{maj}{min}");
             }
         }
