@@ -991,11 +991,11 @@ impl BpeTokenizer {
                 } else {
                     if bytes[c0] == b' ' { c1 = c0 + 1; }
                     let first_is_alnum = c0 < bytes.len() && (bytes[c0].is_ascii_alphanumeric() || bytes[c0] >= 0x80);
-                    let next_is_alnum = c1 < bytes.len() && (bytes[c1].is_ascii_alnum() || bytes[c1] >= 0x80);
+                    let next_is_alnum = c1 < bytes.len() && (bytes[c1].is_ascii_alphanumeric() || bytes[c1] >= 0x80);
                     if first_is_alnum || (bytes[c0] == b' ' && next_is_alnum) {
-                        while c1 < bytes.len() && (bytes[c1].is_ascii_alnum() || bytes[c1] >= 0x80) { c1 += 1; }
+                        while c1 < bytes.len() && (bytes[c1].is_ascii_alphanumeric() || bytes[c1] >= 0x80) { c1 += 1; }
                     } else if bytes[c0] != b' ' {
-                        while c1 < bytes.len() && !bytes[c1].is_ascii_alnum() && bytes[c1] != b' ' && bytes[c1] != b'\n' && bytes[c1] != b'\r' && bytes[c1] < 0x80 {
+                        while c1 < bytes.len() && !bytes[c1].is_ascii_alphanumeric() && bytes[c1] != b' ' && bytes[c1] != b'\n' && bytes[c1] != b'\r' && bytes[c1] < 0x80 {
                             c1 += 1;
                         }
                     }
@@ -1028,13 +1028,6 @@ impl BpeTokenizer {
         }
         String::from_utf8_lossy(&raw).to_string()
     }
-}
-
-trait IsAsciiAlnumCompat {
-    fn is_ascii_alnum(self) -> bool;
-}
-impl IsAsciiAlnumCompat for u8 {
-    fn is_ascii_alnum(self) -> bool { self.is_ascii_alphanumeric() }
 }
 
 struct ScratchBuf {
@@ -1543,8 +1536,8 @@ pub fn run_llm_worker(model_dir: &Path, idle_secs: u64) {
         busy.store(true, Ordering::Release);
         last_req.store(now_secs_u64(), Ordering::Release);
         let resp = handle_llm_json(req, &mut model_opt, model_dir);
-        busy.store(false, Ordering::Release);
         last_req.store(now_secs_u64(), Ordering::Release);
+        busy.store(false, Ordering::Release);
         if writeln!(out, "{resp}").is_err() || out.flush().is_err() {
             break;
         }

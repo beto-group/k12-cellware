@@ -1,6 +1,6 @@
-# Releasing `K12 Cellware` (`k12-cellware v0.7.0`)
+# Releasing `K12 Cellware` (`k12-cellware v3.3.1`)
 
-`K12 Cellware` is a standalone **Pure-Grid** neuro-symbolic runtime inside one `K12F v2` cold store (`k12_cold.k12f`, **`102` executable `<= 12,000 B` grids**) plus a zero-dependency Stage-0 `rustc` bootstrap (`src/{main,vm,host}.rs`).
+`K12 Cellware` is a standalone **Pure-Grid** neuro-symbolic runtime inside one `K12F v5` cold store (`k12_cold.k12f`, **`252` executable `<= 12,000 B` grids**) plus a zero-dependency Stage-0 `rustc` bootstrap (`src/{main,vm,host,llm,voice,raster,vt_abi}.rs`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, and zero committed mobile source files.**  
 *Releases (`v0.7.x`) ship CLI, MCP, Paper v2.0, and WASM sandbox only — no Android APK or iOS IPA artifacts.*
@@ -28,7 +28,7 @@ rustc --edition 2021 --check-cfg 'cfg(k12_lib)' --check-cfg 'cfg(test)' \
 cp ./k12_vm.wasm ./dist/k12_vm.wasm
 (cd ./dist && shasum -a 256 k12_cold.k12f k12_vm.wasm blind_eval_receipt.json > SHA256SUMS.txt)
 ```
-`--pack-public` strips any secret/token/password/private_key entries and sets `MC12.require_lease = false` on the exported copy without mutating live server state.
+`--pack-public` strips any secret/token/password/private_key entries and sets `MC12.require_lease = true` (fail-closed by default) on the exported copy without mutating live server state. For local trusted development without a lease secret, pass `--unsafe-no-lease` to `--mcp` or `--serve` (in-memory only, logs a warning to `stderr`). See [SECURITY.md](SECURITY.md).
 
 ## Enabling Capability Leases for Remote `--serve`
 ```bash

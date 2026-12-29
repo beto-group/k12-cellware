@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v3.3.0)
+# K12 Cellware (`k12-cellware` v3.3.1)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -15,6 +15,7 @@ A standalone, zero-dependency, self-modifying **Pure-Grid** neuro-symbolic runti
 - **Spare-Device Fleet Node (`ND12` — Zero Disk Wipe, Zero Sudo):** https://k12.beto.group/app/node/ · Agent Playbook: [PLAYBOOK.md](PLAYBOOK.md) · https://k12.beto.group/PLAYBOOK.md
 - **Curated On-Device Sandbox (`CH12` WASM SIMD NNUE Chess, `S3D12` 3D/VFX, `TF12-v3` BitNet Lab, `RS12`, `Ask K12`, `Cells (CT12)`, `IG12`/`QR12`, `VD12`, Prism Drift, `RV12`):** https://k12.beto.group/app/
 - **License & Terms v8:** [LICENSE.md](LICENSE.md) · https://k12.beto.group/terms
+- **Security Policy (Fail-Closed Leases, MCP Guards & SSRF Hardening):** [SECURITY.md](SECURITY.md)
 - **Main Site Terms (`BETO.888` MIT Core Releases):** https://www.beto.group/tos
 - **Privacy Policy:** https://www.beto.group/privacy
 
@@ -27,15 +28,25 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v3.3.0`)
-- **Executable capsules:** **`207` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,950 B`, `0` cells near/over `12,000 B`, `645 × 2 = 1,290` tests PASS, `BD12_PURE 128/128`, `LB12_B 100/100`, `LB12_D 142/142`, `QA12 JS syntax 8/8`)
+## Measured Footprint (`v3.3.1`)
+- **Executable capsules:** **`252` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,998 B`, `0` cells near/over `12,000 B`, `691 × 2 = 1,382` tests PASS, `BD12_PURE 128/128`, `LB12_B 100/100`, `QA12 JS syntax 10/10`)
 - **Native `K12F v5` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`3,010,816 B`)** each for `TF12-v5`–`TF12-v8`
-- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.78 MB` (`1,863,343 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (**`232.87x`** word-lexicon dedup, **`56.47x`** source-lexicon dedup)
-- **Browser VM (`k12_vm.wasm`):** **`~327 KB` (`334,943 B`)**, `no_std`, zero dependencies, supports `K12F v1–v5` LZ4, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`
-- **Stage-0 host kernel (`src/{main,vm,host,llm}.rs`):** **`5,680` non-test LOC** (`main: 1,062`, `host: 1,021`, `vm: 2,045`, `llm: 1,552`), `std`-only bare `rustc` (`1.24 MB` stripped binary, includes `--batch`, `--merge-runtime`, `--mesh-worker`, `--llm-worker`/`--llm-gen`, `http-fetch-many`, `mat-mul`/`mat-solve`/`mat-ns-sqrt`, zero external crates)
+- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.93 MB` (`2,026,840 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (**`258.60x`** word-lexicon dedup, **`62.15x`** source-lexicon dedup)
+- **Browser VM (`k12_vm.wasm`):** **`~325 KB` (`332,906 B`)**, `no_std`, zero dependencies, supports `K12F v1–v5` LZ4, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`
+- **Stage-0 host kernel (`src/{main,vm,host,llm,voice,raster,vt_abi}.rs`):** **`10,033` non-test LOC** (`main: 1,354`, `host: 2,974`, `vm: 2,051`, `llm: 1,545`, `voice: 1,610`, `raster: 469`, `vt_abi: 30`), `std`-only bare `rustc` (`33/33` unit tests, `0` warnings, zero external crates)
 
-## Verified Release Metrics (`v3.3.0`)
-- **`TF12-v10` Pure-Rust `1.5B` AVX2 + Batched Prefill + `CL12` RAG (`src/llm.rs`, `POST /api/llm/generate`):**
+## Verified Release Metrics (`v3.3.1` — Security Hardening & Cold-Store Compaction)
+- **Fail-Closed Capability Leases by Default (`MC12`, `WB12`, `VP12`, `src/vm.rs`, `src/main.rs`):**
+  - `MC12.require_lease` now defaults to **`true`** in both live fabrics and `--pack-public` sanitized cold stores; removed all hardcoded `"k12-local"` fallback secrets (unconfigured secret fails closed with `lease_secret_unconfigured`).
+  - Explicit local dev override: `--unsafe-no-lease` (or `K12_UNSAFE_NO_LEASE=1`) with `--mcp` / `--serve` disables leases **in memory only** and logs a warning to `stderr`.
+  - Gated `k12_evolve`, `k12_distill`, and all mutating `k12_control` actions on MCP, plus `POST /api/grid/{call,define,edit,achieve}`, `/api/mesh/{register,job,submit,import}`, `/api/studio/generations` (`persist:true`), and `/api/voice/profiles*`. See [SECURITY.md](SECURITY.md).
+- **Per-Hop Redirect SSRF + DNS Rebinding Defense (`src/host.rs`, `src/voice.rs`):**
+  - Replaced blind `curl -L` with manual `curl_fetch_checked` (max 5 hops): validates scheme, resolves DNS (`ToSocketAddrs`), blocks loopback/RFC1918/link-local/CGNAT/ULA/IPv4-mapped/unspecified/multicast, and pins the resolved safe IP via `curl --resolve <host>:<port>:<ip>` on every hop.
+  - Added `Content-Security-Policy: sandbox allow-scripts allow-forms;` on `handle_page_proxy`, bounded HTTP header reads (`8 KB` line / `64 KB` total), `503 Retry-After: 2` backpressure at 32 workers, `ffmpeg -protocol_whitelist http,https,tcp,tls,crypto`, and ZIP bounds checks.
+- **19× Cold-Store & 30× RSS Compaction (`CT12`, `src/vm.rs`, `src/main.rs`):**
+  - Bounded `CT12.epochs` (genesis + last 15, `crafts <= 4`, recomputed SHA chain), `CT12.epoch_journal` (`<= 32`), and `NIGHT12_REEL.seeds` (`<= 64`); shrunk `GridVal` (`Closure` boxed via `Arc<ClosureVal>`, `80 B -> 32 B`); stopped $O(N^3)$ runtime `word_lexicon` re-indexing. Live VPS cold store dropped **`38 MB -> 2.0 MB`**, RSS **`2.78 GB -> 90.1 MB`**.
+- **Previous `v3.3.0` Highlights:**
+  - **`TF12-v10` Pure-Rust `1.5B` AVX2 + Batched Prefill + `CL12` RAG (`src/llm.rs`, `POST /api/llm/generate`):**
   - Zero-crate, `std`-only `Qwen2.5-1.5B-Instruct` HQ4+LoRA + byte-level BPE running inside an auto-idle-evicting `--llm-worker` subprocess (`180s` idle). Main service stays **`76,596 KB` (~75 MB)** RSS; active worker uses **`988,844 KB` (~966 MB)**. *(Weights `tf12_v10_*.bin` + `tokenizer.json` are optional external assets not bundled in `k12_cold.k12f`.)*
   - Persistent 4-thread `WorkPool` + `ScratchBuf` + `x86_64` AVX2 `_mm256_maddubs_epi16` + batched prefill (`PREFILL_CHUNK=16`) + `CL12` BM25 RAG (`100` chars × 3, `coverage >= 0.75`, `score >= 3.0`):
     - `"List 3 benefits of Pure Rust."` (`16` pt): **`52,391 ms → 3,175 ms`** (**`16.5×` faster wall-clock**; prefill `2,328 → 618 ms`, `rag_used: false`).

@@ -168,6 +168,14 @@ fn tokenize_lossless(src: &str) -> Vec<String> {
     out
 }
 #[derive(Clone, Debug)]
+pub struct ClosureVal {
+    pub arity: usize,
+    pub frame_size: usize,
+    pub captured: Vec<(usize, GridVal)>,
+    pub body: Arc<Vec<Expr>>,
+    pub grid_id: String,
+}
+#[derive(Clone, Debug)]
 pub enum GridVal {
     Null,
     Bool(bool),
@@ -176,7 +184,7 @@ pub enum GridVal {
     Str(String),
     List(Arc<Vec<GridVal>>),
     Map(Arc<BTreeMap<String, GridVal>>),
-    Closure { arity: usize, frame_size: usize, captured: Vec<(usize, GridVal)>, body: Arc<Vec<Expr>>, grid_id: String },
+    Closure(Arc<ClosureVal>),
 }
 impl GridVal {
     #[inline] pub fn list(xs: Vec<GridVal>) -> Self { GridVal::List(Arc::new(xs)) }
@@ -243,13 +251,13 @@ impl GridVal {
             GridVal::Str(s) => json_quote(s),
             GridVal::List(xs) => format!("[{}]", xs.iter().map(|x| x.to_json()).collect::<Vec<_>>().join(",")),
             GridVal::Map(m) => format!("{{{}}}", m.iter().map(|(k, v)| format!("{}:{}", json_quote(k), v.to_json())).collect::<Vec<_>>().join(",")),
-            GridVal::Closure { .. } => "\"<closure>\"".into(),
+            GridVal::Closure(_) => "\"<closure>\"".into(),
         }
     }
 }
 fn encode_val(v: &GridVal, out: &mut Vec<u8>) {
     match v {
-        GridVal::Null | GridVal::Closure { .. } => out.push(0),
+        GridVal::Null | GridVal::Closure(_) => out.push(0),
         GridVal::Bool(b) => { out.push(1); out.push(if *b { 1 } else { 0 }); }
         GridVal::Int(i) => { out.push(2); out.extend_from_slice(&i.to_le_bytes()); }
         GridVal::Float(f) => { out.push(3); out.extend_from_slice(&f.to_le_bytes()); }
@@ -856,10 +864,10 @@ impl GridFabric {
         Ok(r)
     }
     fn cl_frame(cl: &GridVal) -> Result<(usize, Vec<GridVal>, Arc<Vec<Expr>>, String), String> {
-        if let GridVal::Closure { arity, frame_size, captured, body, grid_id } = cl {
-            let mut f = vec![GridVal::Null; (*frame_size).max(*arity)];
-            for (s, v) in captured { if *s < f.len() { f[*s] = v.clone(); } }
-            Ok((*arity, f, Arc::clone(body), grid_id.clone()))
+        if let GridVal::Closure(cv) = cl {
+            let mut f = vec![GridVal::Null; cv.frame_size.max(cv.arity)];
+            for (s, v) in &cv.captured { if *s < f.len() { f[*s] = v.clone(); } }
+            Ok((cv.arity, f, Arc::clone(&cv.body), cv.grid_id.clone()))
         } else { Err("expected closure".into()) }
     }
     fn call_closure(&mut self, cl: &GridVal, args: &[GridVal], depth: usize) -> Result<GridVal, String> {
@@ -923,7 +931,7 @@ impl GridFabric {
                 for &(ps, ls) in captures {
                     captured.push((ls, slots.get(ps).cloned().unwrap_or(GridVal::Null)));
                 }
-                Ok(GridVal::Closure { arity: *arity, frame_size: *frame_size, captured, body: body.clone(), grid_id: cur.to_string() })
+                Ok(GridVal::Closure(Arc::new(ClosureVal { arity: *arity, frame_size: *frame_size, captured, body: body.clone(), grid_id: cur.to_string() })))
             }
             Expr::Op(op, ae) => match (op, ae.as_slice()) {
                 (OpId::Not, [x]) => Ok(GridVal::Bool(!self.eval_expr(x, slots, cur, depth + 1)?.as_bool())),
@@ -1288,7 +1296,7 @@ impl GridFabric {
                 let mut xs = match r(&a, 0) { GridVal::List(l) => (**l).clone(), _ => Vec::new() };
                 let k_arg = r(&a, 1).clone();
                 let desc = r(&a, 2).as_bool();
-                if matches!(k_arg, GridVal::Closure { .. }) {
+                if matches!(k_arg, GridVal::Closure(_)) {
                     let mut keyed: Vec<(f64, String, GridVal)> = Vec::with_capacity(xs.len());
                     for x in xs {
                         let kv = self.call_closure(&k_arg, std::slice::from_ref(&x), depth)?;
@@ -1434,7 +1442,6 @@ impl GridFabric {
             OpId::GridSetData => {
                 let gid = r(&a, 0).as_str_owned(); let k = r(&a, 1).as_str_owned();
                 let v = if a.len() > 2 { a.swap_remove(2) } else { GridVal::Null };
-                if !Self::is_secret_key(&k) { self.index_words(&v); }
                 self.grids.get_mut(&gid).ok_or_else(|| format!("unknown grid {gid}"))?.data.insert(k, v);
                 Ok(GridVal::Bool(true))
             }
@@ -1447,7 +1454,6 @@ impl GridFabric {
             OpId::GridMapPut => {
                 let gid = r(&a, 0).as_str_owned(); let dk = r(&a, 1).as_str_owned(); let mk = r(&a, 2).as_str_owned();
                 let val = if a.len() > 3 { a.swap_remove(3) } else { GridVal::Null };
-                if !Self::is_secret_key(&dk) && !Self::is_secret_key(&mk) { self.index_words(&val); }
                 let gr = self.grids.get_mut(&gid).ok_or_else(|| format!("unknown grid {gid}"))?;
                 let slot = gr.data.entry(dk).or_insert_with(|| GridVal::map(BTreeMap::new()));
                 if let GridVal::Map(m) = slot { Arc::make_mut(m).insert(mk, val); }
@@ -1751,7 +1757,7 @@ impl GridFabric {
         out.extend_from_slice(&src[anchor..n]); out
     }
     fn lz4_unpack(src: &[u8], raw_len: usize) -> Result<Vec<u8>, String> {
-        if raw_len > 64 * 1024 * 1024 { return Err("K12F v5 raw_len too large".into()); }
+        if raw_len > 1024 * 1024 * 1024 { return Err("K12F v5 raw_len too large".into()); }
         let (mut out, mut ip) = (Vec::with_capacity(raw_len), 0usize);
         while ip < src.len() {
             let tok = src[ip]; ip += 1; let mut ll = (tok >> 4) as usize;
@@ -1810,7 +1816,7 @@ impl GridFabric {
             out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
             for (k, v) in entries {
                 out.extend_from_slice(&(k.len() as u16).to_le_bytes()); out.extend_from_slice(k.as_bytes());
-                if strip_secrets && g.id == "MC12" && k == "require_lease" { encode_val(&GridVal::Bool(false), &mut out); } else { encode_val(v, &mut out); }
+                if strip_secrets && g.id == "MC12" && k == "require_lease" { encode_val(&GridVal::Bool(true), &mut out); } else { encode_val(v, &mut out); }
             }
         }
         out.extend_from_slice(&(self.blobs.len() as u32).to_le_bytes());
