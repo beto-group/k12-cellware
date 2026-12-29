@@ -8,7 +8,6 @@
 //! This file performs only generic ONNX Runtime v17 `dlopen` FFI, 512-pt Radix-2 FFT + NeMo-80 Slaney log-mel,
 //! single-pass Parakeet CTC encoder inference, on-demand uncompressed ZIP `.npy` loading, autocorrelation f0 +
 //! Goertzel 12-band DSP, `ffmpeg`/`curl -4`/`espeak-ng` piping, multi-chunk Kokoro TTS, and RIFF PCM_16 WAV encoding.
-
 use std::collections::BTreeMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::fs;
@@ -18,9 +17,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
 use crate::vm::{b64_encode, json_parse, GridFabric, GridVal};
-
 #[cfg(unix)]
 unsafe fn dyn_open(p: *const c_char) -> *mut c_void {
     extern "C" { fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void; }
@@ -41,14 +38,12 @@ unsafe fn dyn_sym(h: *mut c_void, s: *const c_char) -> *mut c_void {
     extern "system" { fn GetProcAddress(h: *mut c_void, sym: *const c_char) -> *mut c_void; }
     GetProcAddress(h, s)
 }
-
 const ORT_API_VERSION: u32 = 17;
 const ORT_LOGGING_ERROR: i32 = 3;
 const ORT_DEVICE_ALLOCATOR: i32 = 0;
 const ORT_MEM_TYPE_DEFAULT: i32 = 0;
 const ONNX_TENSOR_FLOAT: i32 = 1;
 const ONNX_TENSOR_INT64: i32 = 7;
-
 // Verified OrtApi v17..v20 vtable indices from official `onnxruntime_c_api.h` (slot 0 = CreateStatus):
 const IDX_GET_ERROR_MESSAGE: usize = 2;
 const IDX_CREATE_ENV: usize = 3;
@@ -75,29 +70,23 @@ const IDX_RELEASE_SESSION: usize = 95;
 const IDX_RELEASE_VALUE: usize = 96;
 const IDX_RELEASE_TENSOR_INFO: usize = 99;
 const IDX_RELEASE_SESSION_OPTIONS: usize = 100;
-
 #[repr(C)]
 struct OrtApiBase {
     get_api: extern "C" fn(version: u32) -> *const *const c_void,
     #[allow(dead_code)]
     get_version_string: extern "C" fn() -> *const c_char,
 }
-
 type OrtGetApiBaseFn = extern "C" fn() -> *const OrtApiBase;
-
 struct OrtApi {
     vtable: *const *const c_void,
     _lib: *mut c_void,
 }
-
 unsafe impl Send for OrtApi {}
 unsafe impl Sync for OrtApi {}
-
 impl OrtApi {
     unsafe fn slot(&self, idx: usize) -> *const c_void {
         *self.vtable.add(idx)
     }
-
     fn load() -> Result<Self, String> {
         let mut cands = Vec::<PathBuf>::new();
         if let Ok(p) = std::env::var("K12_ORT_LIB") {
@@ -152,7 +141,6 @@ impl OrtApi {
         }
         Err(last_err)
     }
-
     unsafe fn check(&self, status: *mut c_void, ctx: &str) -> Result<(), String> {
         if status.is_null() {
             return Ok(());
@@ -163,7 +151,6 @@ impl OrtApi {
         rel(status);
         Err(format!("ort_{ctx}:{msg}"))
     }
-
     unsafe fn create_env(&self, logid: &str) -> Result<*mut c_void, String> {
         let f: extern "C" fn(i32, *const c_char, *mut *mut c_void) -> *mut c_void = std::mem::transmute(self.slot(IDX_CREATE_ENV));
         let cid = CString::new(logid).unwrap();
@@ -171,7 +158,6 @@ impl OrtApi {
         self.check(f(ORT_LOGGING_ERROR, cid.as_ptr(), &mut out), "create_env")?;
         Ok(out)
     }
-
     unsafe fn create_session_opts(&self, threads: i32) -> Result<*mut c_void, String> {
         let f_new: extern "C" fn(*mut *mut c_void) -> *mut c_void = std::mem::transmute(self.slot(IDX_CREATE_SESSION_OPTIONS));
         let f_dis: extern "C" fn(*mut c_void) -> *mut c_void = std::mem::transmute(self.slot(IDX_DISABLE_CPU_MEM_ARENA));
@@ -182,12 +168,10 @@ impl OrtApi {
         self.check(f_thr(opts, threads), "set_threads")?;
         Ok(opts)
     }
-
     unsafe fn release_session_opts(&self, opts: *mut c_void) {
         let f: extern "C" fn(*mut c_void) = std::mem::transmute(self.slot(IDX_RELEASE_SESSION_OPTIONS));
         if !opts.is_null() { f(opts); }
     }
-
     unsafe fn create_session(&self, env: *const c_void, path: &Path, opts: *const c_void) -> Result<*mut c_void, String> {
         let f: extern "C" fn(*const c_void, *const c_char, *const c_void, *mut *mut c_void) -> *mut c_void =
             std::mem::transmute(self.slot(IDX_CREATE_SESSION));
@@ -196,26 +180,22 @@ impl OrtApi {
         self.check(f(env, cp.as_ptr(), opts, &mut out), &format!("load:{}", path.display()))?;
         Ok(out)
     }
-
     unsafe fn release_session(&self, sess: *mut c_void) {
         let f: extern "C" fn(*mut c_void) = std::mem::transmute(self.slot(IDX_RELEASE_SESSION));
         if !sess.is_null() { f(sess); }
     }
-
     unsafe fn create_cpu_mem_info(&self) -> Result<*mut c_void, String> {
         let f: extern "C" fn(i32, i32, *mut *mut c_void) -> *mut c_void = std::mem::transmute(self.slot(IDX_CREATE_CPU_MEMORY_INFO));
         let mut out: *mut c_void = std::ptr::null_mut();
         self.check(f(ORT_DEVICE_ALLOCATOR, ORT_MEM_TYPE_DEFAULT, &mut out), "cpu_mem_info")?;
         Ok(out)
     }
-
     unsafe fn default_allocator(&self) -> Result<*mut c_void, String> {
         let f: extern "C" fn(*mut *mut c_void) -> *mut c_void = std::mem::transmute(self.slot(IDX_GET_DEFAULT_ALLOCATOR));
         let mut out: *mut c_void = std::ptr::null_mut();
         self.check(f(&mut out), "default_alloc")?;
         Ok(out)
     }
-
     unsafe fn session_io_names(&self, sess: *const c_void) -> Result<(Vec<String>, Vec<String>), String> {
         let f_ic: extern "C" fn(*const c_void, *mut usize) -> *mut c_void = std::mem::transmute(self.slot(IDX_SESSION_GET_INPUT_COUNT));
         let f_oc: extern "C" fn(*const c_void, *mut usize) -> *mut c_void = std::mem::transmute(self.slot(IDX_SESSION_GET_OUTPUT_COUNT));
@@ -242,7 +222,6 @@ impl OrtApi {
         }
         Ok((ins, outs))
     }
-
     unsafe fn tensor_f32(&self, mem: *const c_void, data: &mut [f32], shape: &[i64]) -> Result<*mut c_void, String> {
         let f: extern "C" fn(*const c_void, *mut c_void, usize, *const i64, usize, i32, *mut *mut c_void) -> *mut c_void =
             std::mem::transmute(self.slot(IDX_CREATE_TENSOR_WITH_DATA));
@@ -250,7 +229,6 @@ impl OrtApi {
         self.check(f(mem, data.as_mut_ptr() as *mut c_void, std::mem::size_of_val(data), shape.as_ptr(), shape.len(), ONNX_TENSOR_FLOAT, &mut out), "tensor_f32")?;
         Ok(out)
     }
-
     unsafe fn tensor_i64(&self, mem: *const c_void, data: &mut [i64], shape: &[i64]) -> Result<*mut c_void, String> {
         let f: extern "C" fn(*const c_void, *mut c_void, usize, *const i64, usize, i32, *mut *mut c_void) -> *mut c_void =
             std::mem::transmute(self.slot(IDX_CREATE_TENSOR_WITH_DATA));
@@ -258,12 +236,10 @@ impl OrtApi {
         self.check(f(mem, data.as_mut_ptr() as *mut c_void, std::mem::size_of_val(data), shape.as_ptr(), shape.len(), ONNX_TENSOR_INT64, &mut out), "tensor_i64")?;
         Ok(out)
     }
-
     unsafe fn release_value(&self, v: *mut c_void) {
         let f: extern "C" fn(*mut c_void) = std::mem::transmute(self.slot(IDX_RELEASE_VALUE));
         if !v.is_null() { f(v); }
     }
-
     unsafe fn run(
         &self,
         sess: *mut c_void,
@@ -276,7 +252,6 @@ impl OrtApi {
             std::mem::transmute(self.slot(IDX_RUN));
         self.check(f(sess, std::ptr::null(), in_names.as_ptr(), inputs.as_ptr(), inputs.len(), out_names.as_ptr(), out_names.len(), outputs.as_mut_ptr()), "run")
     }
-
     unsafe fn read_tensor_f32(&self, val: *mut c_void) -> Result<Vec<f32>, String> {
         let f_info: extern "C" fn(*const c_void, *mut *mut c_void) -> *mut c_void = std::mem::transmute(self.slot(IDX_GET_TENSOR_TYPE_AND_SHAPE));
         let f_cnt: extern "C" fn(*const c_void, *mut usize) -> *mut c_void = std::mem::transmute(self.slot(IDX_GET_TENSOR_SHAPE_ELEM_COUNT));
@@ -294,14 +269,12 @@ impl OrtApi {
         Ok(slice.to_vec())
     }
 }
-
 struct OrtRuntime {
     ort: OrtApi,
     env: *mut c_void,
     mem: *mut c_void,
     mdir: PathBuf,
 }
-
 impl OrtRuntime {
     fn open() -> Result<Self, String> {
         let mdir = models_dir()?;
@@ -313,7 +286,6 @@ impl OrtRuntime {
         };
         Ok(Self { ort, env, mem, mdir })
     }
-
     fn load_session(&self, filename: &str, threads: i32) -> Result<(*mut c_void, Vec<String>, Vec<String>), String> {
         unsafe {
             let opts = self.ort.create_session_opts(threads)?;
@@ -330,7 +302,6 @@ impl OrtRuntime {
         }
     }
 }
-
 impl Drop for OrtRuntime {
     fn drop(&mut self) {
         unsafe {
@@ -341,7 +312,6 @@ impl Drop for OrtRuntime {
         }
     }
 }
-
 fn pick_name(xs: &[String], want: &str, fb: usize) -> CString {
     let s = xs
         .iter()
@@ -351,7 +321,6 @@ fn pick_name(xs: &[String], want: &str, fb: usize) -> CString {
         .unwrap_or_else(|| want.to_string());
     CString::new(s).unwrap()
 }
-
 fn models_dir() -> Result<PathBuf, String> {
     let mut cands = Vec::<PathBuf>::new();
     if let Ok(p) = std::env::var("K12_VOICE_MODELS_DIR") {
@@ -372,13 +341,11 @@ fn models_dir() -> Result<PathBuf, String> {
     }
     Err("voice_models_dir_not_found".into())
 }
-
 struct CtcCfg {
     blank_id: i64,
     subsampling: usize,
     vocab_size: usize,
 }
-
 fn load_ctc_cfg(fab: &mut GridFabric) -> Result<CtcCfg, String> {
     let GridVal::Map(m) = fab.call_grid("VC12", "ctc-cfg", &[])? else {
         return Err("bad_ctc_cfg".into());
@@ -388,7 +355,6 @@ fn load_ctc_cfg(fab: &mut GridFabric) -> Result<CtcCfg, String> {
     let vocab_size = m.get("vocab_size").map(|v| v.as_i64().max(2) as usize).unwrap_or(1025);
     Ok(CtcCfg { blank_id, subsampling, vocab_size })
 }
-
 struct SynthPlan {
     tokens: Vec<i64>,
     blend: Vec<(String, f32)>,
@@ -397,7 +363,6 @@ struct SynthPlan {
     pitch_ratio: f32,
     speed: f32,
 }
-
 fn parse_synth_plan(val: GridVal) -> Result<SynthPlan, String> {
     let GridVal::Map(m) = val else { return Err("bad_synth_plan".into()); };
     let ok = m.get("ok").map(|v| v.as_bool()).unwrap_or(false);
@@ -429,7 +394,6 @@ fn parse_synth_plan(val: GridVal) -> Result<SynthPlan, String> {
     }
     Ok(SynthPlan { tokens, blend, blend_val, voice_label, pitch_ratio, speed })
 }
-
 pub fn fft512(re: &mut [f32; 512], im: &mut [f32; 512]) {
     // In-place 512-point Radix-2 Cooley-Tukey FFT.
     let mut j = 0usize;
@@ -472,7 +436,6 @@ pub fn fft512(re: &mut [f32; 512], im: &mut [f32; 512]) {
         len <<= 1;
     }
 }
-
 fn build_nemo80_mel_fb() -> Vec<f32> {
     // Exact Slaney 80-mel filterbank matching `onnx-asr/preprocessors/fbanks.py` (n_fft=512, n_freqs=257, sr=16000)
     const N_MELS: usize = 80;
@@ -512,7 +475,6 @@ fn build_nemo80_mel_fb() -> Vec<f32> {
     }
     fb
 }
-
 pub fn compute_nemo80_mel(pcm: &[f32]) -> (Vec<f32>, usize, usize) {
     // Exact NeMo-80 LogMelSpectrogram matching `onnx-asr/preprocessors/nemo.py`:
     // preemph=0.97, pad=[256,256], symmetric hann(400) centered in 512, hop=160, ln(mel + 2^-24), per-bin norm.
@@ -524,33 +486,28 @@ pub fn compute_nemo80_mel(pcm: &[f32]) -> (Vec<f32>, usize, usize) {
     const N_FREQS: usize = 257;
     const PREEMPH: f32 = 0.97;
     let log_guard = 2.0f32.powi(-24);
-
     let n = pcm.len();
     if n < HOP {
         return (vec![0.0f32; N_MELS], 1, 1);
     }
     let frames = n / HOP + 1;
     let feat_len = (n / HOP).max(1).min(frames);
-
     // Preemphasis + [256, 256] zero padding
     let mut padded = vec![0.0f32; n + N_FFT];
     padded[256] = pcm[0];
     for i in 1..n {
         padded[256 + i] = pcm[i] - PREEMPH * pcm[i - 1];
     }
-
     // Symmetric Hann window centered inside 512
     let mut win = [0.0f32; N_FFT];
     for i in 0..WIN_LEN {
         win[WIN_PAD + i] = 0.5 * (1.0 - (2.0 * std::f64::consts::PI * (i as f64) / ((WIN_LEN - 1) as f64)).cos()) as f32;
     }
-
     let fb = build_nemo80_mel_fb();
     let mut feat = vec![0.0f32; N_MELS * frames];
     let mut re = [0.0f32; N_FFT];
     let mut im = [0.0f32; N_FFT];
     let mut pwr = [0.0f32; N_FREQS];
-
     for t in 0..frames {
         let off = t * HOP;
         for i in 0..N_FFT {
@@ -570,7 +527,6 @@ pub fn compute_nemo80_mel(pcm: &[f32]) -> (Vec<f32>, usize, usize) {
             feat[m * frames + t] = (sum + log_guard).ln();
         }
     }
-
     // Per-mel-bin normalization over 0..feat_len (var denominator = feat_len - 1)
     let denom = (feat_len.saturating_sub(1).max(1)) as f32;
     let flf = feat_len as f32;
@@ -597,10 +553,8 @@ pub fn compute_nemo80_mel(pcm: &[f32]) -> (Vec<f32>, usize, usize) {
     }
     (feat, frames, feat_len)
 }
-
 fn read_u16_le(b: &[u8], o: usize) -> u16 { u16::from_le_bytes([b[o], b[o + 1]]) }
 fn read_u32_le(b: &[u8], o: usize) -> u32 { u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
-
 pub fn parse_npy_f32(data: &[u8]) -> Result<Vec<f32>, String> {
     if data.len() < 12 || &data[0..6] != b"\x93NUMPY" {
         return Err("bad_npy_magic".into());
@@ -627,7 +581,6 @@ pub fn parse_npy_f32(data: &[u8]) -> Result<Vec<f32>, String> {
     }
     Ok(out)
 }
-
 pub fn load_voices_from_zip(zip_bytes: &[u8], wanted: &[String]) -> Result<BTreeMap<String, Vec<f32>>, String> {
     // Generic uncompressed-ZIP EOCD -> Central Directory loader. Loads only requested stems (or all if empty).
     if zip_bytes.len() < 22 { return Err("short_zip".into()); }
@@ -676,7 +629,6 @@ pub fn load_voices_from_zip(zip_bytes: &[u8], wanted: &[String]) -> Result<BTree
     if out.is_empty() { return Err("no_voices_loaded".into()); }
     Ok(out)
 }
-
 struct LoadedParakeet {
     sess: *mut c_void,
     in_sig: CString,
@@ -684,7 +636,6 @@ struct LoadedParakeet {
     in_len: CString,
     out_lp: CString,
 }
-
 struct LoadedKokoro {
     sess: *mut c_void,
     in_tok: CString,
@@ -692,14 +643,12 @@ struct LoadedKokoro {
     in_spd: CString,
     out_aud: CString,
 }
-
 pub struct WarmVoiceEngine {
     rt: OrtRuntime,
     parakeet: Option<LoadedParakeet>,
     kokoro: Option<LoadedKokoro>,
     voices_cache: BTreeMap<String, Vec<f32>>,
 }
-
 impl WarmVoiceEngine {
     pub fn open() -> Result<Self, String> {
         Ok(Self {
@@ -709,7 +658,6 @@ impl WarmVoiceEngine {
             voices_cache: BTreeMap::new(),
         })
     }
-
     fn ensure_parakeet(&mut self) -> Result<&LoadedParakeet, String> {
         if self.parakeet.is_none() {
             let (sess, in_names, out_names) = self.rt.load_session("parakeet_ctc_110m_int8.onnx", 4)?;
@@ -721,7 +669,6 @@ impl WarmVoiceEngine {
         }
         Ok(self.parakeet.as_ref().unwrap())
     }
-
     fn ensure_kokoro(&mut self) -> Result<&LoadedKokoro, String> {
         if self.kokoro.is_none() {
             let (sess, k_in, k_out) = self.rt.load_session("kokoro-v1.0.int8.onnx", 4)?;
@@ -733,7 +680,6 @@ impl WarmVoiceEngine {
         }
         Ok(self.kokoro.as_ref().unwrap())
     }
-
     fn ensure_voices(&mut self, wanted: &[String]) -> Result<(), String> {
         let missing: Vec<String> = wanted
             .iter()
@@ -751,7 +697,6 @@ impl WarmVoiceEngine {
         Ok(())
     }
 }
-
 impl Drop for WarmVoiceEngine {
     fn drop(&mut self) {
         unsafe {
@@ -764,14 +709,12 @@ impl Drop for WarmVoiceEngine {
         }
     }
 }
-
 fn transcribe_parakeet_ctc(warm: &mut WarmVoiceEngine, pcm: &[f32], fab: &mut GridFabric, ctx_text: &str) -> Result<(String, String), String> {
     let cfg = load_ctc_cfg(fab)?;
     let (mut feat, frames, feat_len) = compute_nemo80_mel(pcm);
     let _ = warm.ensure_parakeet()?;
     let pk = warm.parakeet.as_ref().unwrap();
     let mut len_arr = [feat_len as i64];
-
     let logprobs = unsafe {
         let t_sig = warm.rt.ort.tensor_f32(warm.rt.mem, &mut feat, &[1, 80, frames as i64])?;
         let t_len = if pk.has_len {
@@ -823,7 +766,6 @@ fn transcribe_parakeet_ctc(warm: &mut WarmVoiceEngine, pcm: &[f32], fab: &mut Gr
         }
         raw_ids.push(GridVal::Int(best_id));
     }
-
     let decoded = fab.call_grid("VC12", "decode-and-ground", &[GridVal::list(raw_ids), GridVal::Str(ctx_text.to_string())])?;
     if let GridVal::Map(m) = decoded {
         let text = m.get("text").map(|x| x.as_str_owned()).unwrap_or_default();
@@ -834,14 +776,12 @@ fn transcribe_parakeet_ctc(warm: &mut WarmVoiceEngine, pcm: &[f32], fab: &mut Gr
         Ok((s.clone(), s))
     }
 }
-
 pub struct SpeakerDna {
     pub f0_hz: f32,
     pub brightness: f32,
     pub rms: f32,
     pub bands: [f32; 12],
 }
-
 fn goertzel_power(seg: &[f32], freq_hz: f32, sr: f32) -> f32 {
     let w = 2.0 * std::f32::consts::PI * freq_hz / sr;
     let coeff = 2.0 * w.cos();
@@ -853,7 +793,6 @@ fn goertzel_power(seg: &[f32], freq_hz: f32, sr: f32) -> f32 {
     }
     (s1 * s1 + s2 * s2 - coeff * s1 * s2).max(0.0)
 }
-
 pub fn extract_speaker_dna(pcm: &[f32], sr: u32) -> SpeakerDna {
     if pcm.is_empty() || sr == 0 {
         return SpeakerDna { f0_hz: 150.0, brightness: 0.5, rms: 0.0, bands: [0.0; 12] };
@@ -914,7 +853,6 @@ pub fn extract_speaker_dna(pcm: &[f32], sr: u32) -> SpeakerDna {
     for b in &mut bands { *b = (*b / bmax).sqrt(); }
     SpeakerDna { f0_hz, brightness, rms: if rms_n > 0 { rms_acc / rms_n as f32 } else { 0.0 }, bands }
 }
-
 fn text_to_ipa_espeak(text: &str) -> Option<String> {
     let bins = ["espeak-ng", "/opt/homebrew/bin/espeak-ng", "/usr/bin/espeak-ng"];
     for bin in bins {
@@ -932,7 +870,6 @@ fn text_to_ipa_espeak(text: &str) -> Option<String> {
     }
     None
 }
-
 #[derive(Clone, Debug)]
 pub struct PersonaVoiceOverride {
     pub blend: Vec<(String, f32)>,
@@ -944,11 +881,9 @@ pub struct PersonaVoiceOverride {
     pub f0_hz: Option<f32>,
     pub brightness: Option<f32>,
 }
-
 pub fn pause_samples_16k(pause_ms: u32) -> usize {
     ((16_000u64 * pause_ms.min(2000) as u64) / 1000) as usize
 }
-
 pub fn split_sentences_for_cadence(text: &str) -> Vec<String> {
     let t = text.trim();
     if t.is_empty() { return Vec::new(); }
@@ -970,7 +905,6 @@ pub fn split_sentences_for_cadence(text: &str) -> Vec<String> {
     if !tail.is_empty() { out.push(tail); }
     if out.is_empty() { vec![t.to_string()] } else { out }
 }
-
 pub fn parse_persona_override(val: &GridVal) -> Option<PersonaVoiceOverride> {
     let GridVal::Map(m) = val else { return None; };
     let blend_val = m.get("blend")?.clone();
@@ -995,7 +929,6 @@ pub fn parse_persona_override(val: &GridVal) -> Option<PersonaVoiceOverride> {
     let brightness = m.get("brightness").map(|v| v.as_f64() as f32);
     Some(PersonaVoiceOverride { blend, blend_val, voice_label, speed, pitch_ratio, pause_ms, f0_hz, brightness })
 }
-
 fn synthesize_kokoro_chunks(
     warm: &mut WarmVoiceEngine,
     fab: &mut GridFabric,
@@ -1037,18 +970,15 @@ fn synthesize_kokoro_chunks(
     if plans.is_empty() {
         return Err("empty_phonemes".into());
     }
-
     let wanted: Vec<String> = plans[0].blend.iter().map(|(n, _)| n.clone()).collect();
     warm.ensure_voices(&wanted)?;
     let _ = warm.ensure_kokoro()?;
     let kk = warm.kokoro.as_ref().unwrap();
-
     let voice_label = plans[0].voice_label.clone();
     let blend_val = plans[0].blend_val.clone();
     let eff_ratio = if (plans[0].pitch_ratio - 1.0).abs() > 0.03 { plans[0].pitch_ratio } else { 1.0 };
     let mut all_16k = Vec::<f32>::new();
     let mut synth_err: Option<String> = None;
-
     let pause_n = pause_samples_16k(override_vo.map(|o| o.pause_ms).unwrap_or(110));
     for (ci, plan) in plans.iter().enumerate() {
         let tok_len = plan.tokens.len().saturating_sub(2).min(509);
@@ -1128,7 +1058,6 @@ fn synthesize_kokoro_chunks(
             Err(e) => { synth_err = Some(e); break; }
         }
     }
-
     if let Some(e) = synth_err {
         return Err(e);
     }
@@ -1137,7 +1066,6 @@ fn synthesize_kokoro_chunks(
     }
     Ok((all_16k, voice_label, blend_val, (eff_ratio * 1000.0).round() / 1000.0, plans.len()))
 }
-
 pub fn encode_wav_pcm16(samples: &[f32], sr: u32) -> Vec<u8> {
     let data_bytes = (samples.len() * 2) as u32;
     let mut wav = Vec::with_capacity(44 + data_bytes as usize);
@@ -1159,7 +1087,6 @@ pub fn encode_wav_pcm16(samples: &[f32], sr: u32) -> Vec<u8> {
     }
     wav
 }
-
 fn find_ffmpeg() -> &'static str {
     if Path::new("/opt/homebrew/bin/ffmpeg").exists() {
         "/opt/homebrew/bin/ffmpeg"
@@ -1169,7 +1096,6 @@ fn find_ffmpeg() -> &'static str {
         "ffmpeg"
     }
 }
-
 fn bytes_to_pcm16k(buf: &[u8]) -> Option<Vec<f32>> {
     if buf.len() < 4000 { return None; }
     let mut pcm = Vec::with_capacity(buf.len() / 2);
@@ -1178,7 +1104,6 @@ fn bytes_to_pcm16k(buf: &[u8]) -> Option<Vec<f32>> {
     }
     Some(pcm)
 }
-
 fn decode_media_pcm16k(url: &str) -> Option<(Vec<f32>, &'static str)> {
     let u = url.trim();
     if u.is_empty() || !crate::host::is_safe_public_url(u) {
@@ -1250,7 +1175,6 @@ fn decode_media_pcm16k(url: &str) -> Option<(Vec<f32>, &'static str)> {
         None
     }
 }
-
 pub fn decode_wav_pcm16k_file(path: &Path) -> Result<Vec<f32>, String> {
     let raw = fs::read(path).map_err(|e| format!("read_wav:{e}"))?;
     if raw.len() < 44 || &raw[0..4] != b"RIFF" {
@@ -1273,14 +1197,12 @@ pub fn decode_wav_pcm16k_file(path: &Path) -> Result<Vec<f32>, String> {
     }
     Err("no_wav_data_chunk".into())
 }
-
 pub fn transcribe_wav_file(path: &Path, fab: &mut GridFabric) -> Result<String, String> {
     let pcm = decode_wav_pcm16k_file(path)?;
     let mut warm = WarmVoiceEngine::open()?;
     let (txt, _) = transcribe_parakeet_ctc(&mut warm, &pcm, fab, "")?;
     Ok(txt)
 }
-
 fn grids_val() -> GridVal {
     GridVal::list(vec![
         GridVal::Str("VC12".into()),
@@ -1291,7 +1213,6 @@ fn grids_val() -> GridVal {
         GridVal::Str("AS12".into()),
     ])
 }
-
 fn err_json(msg: &str) -> String {
     let mut m = BTreeMap::new();
     m.insert("ok".into(), GridVal::Bool(false));
@@ -1303,7 +1224,6 @@ fn err_json(msg: &str) -> String {
     m.insert("error".into(), GridVal::Str(msg.to_string()));
     GridVal::map(m).to_json()
 }
-
 pub fn clone_voice_warm(body_json: &str, fab: &mut GridFabric, warm: &mut WarmVoiceEngine) -> (bool, String) {
     let t0 = Instant::now();
     let parsed = match json_parse(body_json) {
@@ -1312,7 +1232,6 @@ pub fn clone_voice_warm(body_json: &str, fab: &mut GridFabric, warm: &mut WarmVo
     };
     let get_s = |k: &str| parsed.get(k).map(|v| v.as_str_owned()).unwrap_or_default();
     let mode = get_s("mode");
-
     if mode == "synth" {
         let txt = get_s("text");
         if txt.trim().is_empty() {
@@ -1369,7 +1288,6 @@ pub fn clone_voice_warm(body_json: &str, fab: &mut GridFabric, warm: &mut WarmVo
         m.insert("wav_b64".into(), GridVal::Str(b64_encode(&wav)));
         return (true, GridVal::map(m).to_json());
     }
-
     let audio_url = get_s("audio_url");
     let direct_url = get_s("url");
     let page_url = get_s("page_url");
@@ -1383,12 +1301,10 @@ pub fn clone_voice_warm(body_json: &str, fab: &mut GridFabric, warm: &mut WarmVo
         .get("strict_audio")
         .map(|v| v.as_bool())
         .unwrap_or(has_url);
-
     let is_html_page = |u: &str| {
         let l = u.to_ascii_lowercase();
         l.contains("/reel/") || l.contains("/p/") || l.contains("/tv/") || l.contains("/shorts/") || l.contains("/watch")
     };
-
     let mut pcm_opt: Option<Vec<f32>> = None;
     let mut src_mode = "no_audio";
     if !audio_url.trim().is_empty() && !is_html_page(&audio_url) {
@@ -1434,7 +1350,6 @@ pub fn clone_voice_warm(body_json: &str, fab: &mut GridFabric, warm: &mut WarmVo
             }
         }
     }
-
     if pcm_opt.is_none() && strict_audio {
         let mut m = BTreeMap::new();
         m.insert("ok".into(), GridVal::Bool(false));
@@ -1451,7 +1366,6 @@ pub fn clone_voice_warm(body_json: &str, fab: &mut GridFabric, warm: &mut WarmVo
         m.insert("error".into(), GridVal::Str("video_audio_extract_failed".into()));
         return (true, GridVal::map(m).to_json());
     }
-
     // Fast STT-only path: skips Speaker DNA scan, Kokoro TTS, espeak-ng, and WAV encoding (~1.5-3s warm)
     if mode == "stt" {
         let (transcript, raw_transcript, audio_sec) = if let Some(ref pcm) = pcm_opt {
@@ -1481,7 +1395,6 @@ pub fn clone_voice_warm(body_json: &str, fab: &mut GridFabric, warm: &mut WarmVo
         m.insert("elapsed_ms".into(), GridVal::Int(t0.elapsed().as_millis() as i64));
         return (true, GridVal::map(m).to_json());
     }
-
     let has_ref = pcm_opt.is_some();
     let (dna, mut transcript, raw_transcript) = if let Some(ref pcm) = pcm_opt {
         let dna_slice = &pcm[..pcm.len().min(192_000)];
@@ -1508,7 +1421,6 @@ pub fn clone_voice_warm(body_json: &str, fab: &mut GridFabric, warm: &mut WarmVo
         m.insert("error".into(), GridVal::Str(if has_ref { "no_speech_in_video" } else { "no_spoken_text_extracted" }.into()));
         return (true, GridVal::map(m).to_json());
     }
-
     let split_fn = if mode == "first" { "split-text-fast" } else { "split-text" };
     let chunks: Vec<String> = match fab.call_grid("VC12", split_fn, &[GridVal::Str(transcript.clone())]) {
         Ok(GridVal::List(xs)) => xs.iter().map(|v| v.as_str_owned()).filter(|s| !s.trim().is_empty()).collect(),
@@ -1561,7 +1473,6 @@ pub fn clone_voice_warm(body_json: &str, fab: &mut GridFabric, warm: &mut WarmVo
     m.insert("wav_b64".into(), GridVal::Str(b64_encode(&wav)));
     (true, GridVal::map(m).to_json())
 }
-
 pub fn clone_voice_with_fabric(body_json: &str, fab: &mut GridFabric) -> (bool, String) {
     let mut warm = match WarmVoiceEngine::open() {
         Ok(w) => w,
@@ -1569,11 +1480,9 @@ pub fn clone_voice_with_fabric(body_json: &str, fab: &mut GridFabric) -> (bool, 
     };
     clone_voice_warm(body_json, fab, &mut warm)
 }
-
 fn now_secs_u64() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
-
 pub fn run_voice_worker(cold_path: &Path, idle_secs: u64) {
     let mut fab = match GridFabric::open_cold(cold_path) {
         Ok(f) => f,

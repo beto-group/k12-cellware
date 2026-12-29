@@ -1,7 +1,6 @@
 //! K12 Pure-Rust TF12-v10 (Qwen2.5-1.5B-Instruct HQ4+LoRA) Inference Engine (`std`-only, zero crates, zero Python).
 //! Matches exact binary layout exported to `/opt/k12-pure/tf12_v10_{embed,l0..l27,lora}.bin` + `tokenizer.json`.
 //! Designed to run in an auto-idle-evicting `--llm-worker` subprocess so `k12-pure.service` stays < 100 MB RSS.
-
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{BufRead, Read, Write};
@@ -9,9 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
 use crate::vm::{json_parse, GridVal};
-
 const D_MODEL: usize = 1536;
 const FFN_DIM: usize = 8960;
 const N_LAYERS: usize = 28;
@@ -25,11 +22,9 @@ const LORA_SCALE: f32 = 2.0;
 const RMS_EPS: f32 = 1e-6;
 const ROPE_THETA: f32 = 1_000_000.0;
 const MAX_SEQ: usize = 512;
-
 const TOK_IM_START: u32 = 151_644;
 const TOK_IM_END: u32 = 151_645;
 const TOK_EOS: u32 = 151_643;
-
 pub fn f16_to_f32(bits: u16) -> f32 {
     let sign = ((bits >> 15) & 1) as u32;
     let exp = ((bits >> 10) & 0x1f) as i32;
@@ -56,7 +51,6 @@ pub fn f16_to_f32(bits: u16) -> f32 {
         f32::from_bits((sign << 31) | f_exp | (frac << 13))
     }
 }
-
 fn read_f32_vec(r: &mut impl Read, n: usize) -> Result<Vec<f32>, String> {
     let mut raw = vec![0u8; n * 4];
     r.read_exact(&mut raw).map_err(|e| format!("read_f32:{e}"))?;
@@ -66,7 +60,6 @@ fn read_f32_vec(r: &mut impl Read, n: usize) -> Result<Vec<f32>, String> {
     }
     Ok(out)
 }
-
 fn read_f16_as_f32_vec(r: &mut impl Read, n: usize) -> Result<Vec<f32>, String> {
     let mut raw = vec![0u8; n * 2];
     r.read_exact(&mut raw).map_err(|e| format!("read_f16:{e}"))?;
@@ -76,10 +69,8 @@ fn read_f16_as_f32_vec(r: &mut impl Read, n: usize) -> Result<Vec<f32>, String> 
     }
     Ok(out)
 }
-
 // ---------- Persistent Zero-Spawn ThreadPool ----------
 type TaskFn = fn(*const (), usize);
-
 struct PoolInner {
     epoch: usize,
     shutdown: bool,
@@ -89,13 +80,11 @@ struct PoolInner {
     next_chunk: AtomicUsize,
     done_count: AtomicUsize,
 }
-
 pub struct WorkPool {
     state: Arc<(Mutex<PoolInner>, Condvar, Condvar)>, // (lock, work_cv, done_cv)
     workers: Vec<std::thread::JoinHandle<()>>,
     n_threads: usize,
 }
-
 impl WorkPool {
     pub fn new(n_threads: usize) -> Self {
         let nt = n_threads.max(1);
@@ -159,7 +148,6 @@ impl WorkPool {
         }
         Self { state, workers, n_threads: nt }
     }
-
     fn parallel_for<F: Fn(usize) + Sync>(&self, n_chunks: usize, f: &F) {
         if n_chunks <= 1 || self.n_threads <= 1 {
             for i in 0..n_chunks { f(i); }
@@ -201,12 +189,10 @@ impl WorkPool {
         }
     }
 }
-
 #[inline]
 fn workers_needed_for(n_threads: usize, _n_chunks: usize) -> usize {
     n_threads.saturating_sub(1)
 }
-
 impl Drop for WorkPool {
     fn drop(&mut self) {
         let (lk, work_cv, _) = &*self.state;
@@ -220,7 +206,6 @@ impl Drop for WorkPool {
         }
     }
 }
-
 // ---------- Quantized Activation Buffer & SIMD Dot Products ----------
 pub struct QuantX {
     even: Vec<i8>,
@@ -231,7 +216,6 @@ pub struct QuantX {
     sum_127: i32,
     sum_63: i32,
 }
-
 impl QuantX {
     pub fn new(max_dim: usize) -> Self {
         Self {
@@ -244,7 +228,6 @@ impl QuantX {
             sum_63: 0,
         }
     }
-
     pub fn pack_q4(&mut self, x: &[f32]) {
         let n = x.len();
         let mut m = 0.0f32;
@@ -274,7 +257,6 @@ impl QuantX {
         }
         self.sum_127 = sum;
     }
-
     pub fn pack_i8_63(&mut self, x: &[f32]) {
         let n = x.len();
         let mut m = 0.0f32;
@@ -300,7 +282,6 @@ impl QuantX {
         self.sum_63 = sum;
     }
 }
-
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 unsafe fn q4_dot_i8_avx2(rb: &[u8], xe: &[i8], xo: &[i8], sum_xq: i32) -> i32 {
@@ -347,7 +328,6 @@ unsafe fn q4_dot_i8_avx2(rb: &[u8], xe: &[i8], xo: &[i8], sum_xq: i32) -> i32 {
     }
     total - 8 * sum_xq
 }
-
 #[inline]
 fn q4_dot_i8_scalar(rb: &[u8], xe: &[i8], xo: &[i8], sum_xq: i32) -> i32 {
     let mut a0 = 0i32;
@@ -375,7 +355,6 @@ fn q4_dot_i8_scalar(rb: &[u8], xe: &[i8], xo: &[i8], sum_xq: i32) -> i32 {
     }
     total - 8 * sum_xq
 }
-
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 unsafe fn i8_dot_i8_avx2(row: &[i8], xq: &[i8], sum_xq: i32) -> i32 {
@@ -402,7 +381,6 @@ unsafe fn i8_dot_i8_avx2(row: &[i8], xq: &[i8], sum_xq: i32) -> i32 {
     }
     total - 128 * sum_xq
 }
-
 #[cfg(not(target_arch = "aarch64"))]
 #[inline]
 fn i8_dot_i8_scalar(row: &[i8], xq: &[i8], sum_xq: i32) -> i32 {
@@ -427,7 +405,6 @@ fn i8_dot_i8_scalar(row: &[i8], xq: &[i8], sum_xq: i32) -> i32 {
     let _ = sum_xq;
     total
 }
-
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "dotprod")]
 #[inline]
@@ -445,7 +422,6 @@ unsafe fn sdot_4s(
     );
     acc
 }
-
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "dotprod")]
 unsafe fn q4_dot_i8_neon_dotprod(rb: &[u8], xe: &[i8], xo: &[i8], sum_xq: i32) -> i32 {
@@ -472,7 +448,6 @@ unsafe fn q4_dot_i8_neon_dotprod(rb: &[u8], xe: &[i8], xo: &[i8], sum_xq: i32) -
     }
     total - 8 * sum_xq
 }
-
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
 unsafe fn q4_dot_i8_neon(rb: &[u8], xe: &[i8], xo: &[i8], sum_xq: i32) -> i32 {
@@ -501,7 +476,6 @@ unsafe fn q4_dot_i8_neon(rb: &[u8], xe: &[i8], xo: &[i8], sum_xq: i32) -> i32 {
     }
     total - 8 * sum_xq
 }
-
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "dotprod")]
 unsafe fn i8_dot_i8_neon_dotprod(row: &[i8], xq: &[i8]) -> i32 {
@@ -522,7 +496,6 @@ unsafe fn i8_dot_i8_neon_dotprod(row: &[i8], xq: &[i8]) -> i32 {
     }
     total
 }
-
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
 unsafe fn i8_dot_i8_neon(row: &[i8], xq: &[i8]) -> i32 {
@@ -544,7 +517,6 @@ unsafe fn i8_dot_i8_neon(row: &[i8], xq: &[i8]) -> i32 {
     }
     total
 }
-
 #[inline]
 fn simd_backend_name(use_fast_simd: bool) -> &'static str {
     #[cfg(target_arch = "x86_64")]
@@ -554,7 +526,6 @@ fn simd_backend_name(use_fast_simd: bool) -> &'static str {
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     { let _ = use_fast_simd; "scalar-i8" }
 }
-
 pub fn q4_lora_matvec_fast(
     q4: &[u8],
     sc: &[f32],
@@ -616,7 +587,6 @@ pub fn q4_lora_matvec_fast(
         for k in 0..LORA_R { y += brow[k] * ax[k]; }
         y
     };
-
     if out_dim < 512 || pool.is_none() || pool.map(|p| p.n_threads).unwrap_or(1) <= 1 {
         for r in 0..out_dim { out[r] = calc_row(r); }
         return;
@@ -636,7 +606,6 @@ pub fn q4_lora_matvec_fast(
         }
     });
 }
-
 pub fn q4_lora_matmul_batch(
     q4: &[u8],
     sc: &[f32],
@@ -664,6 +633,29 @@ pub fn q4_lora_matmul_batch(
                 s += arow[j] * xb[j];
             }
             ax_all[b][k] = s * LORA_SCALE;
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if batch >= 4 && !crate::sandbox::is_sandboxed() {
+        let mut wf = vec![0.0f32; out_dim * in_dim];
+        for r in 0..out_dim {
+            let (sr, rb, dst) = (sc[r], &q4[r * row_bytes..(r + 1) * row_bytes], &mut wf[r * in_dim..(r + 1) * in_dim]);
+            for (ci, &byte) in rb.iter().enumerate() {
+                dst[ci * 2] = ((byte & 0x0f) as i32 - 8) as f32 * sr;
+                dst[ci * 2 + 1] = ((byte >> 4) as i32 - 8) as f32 * sr;
+            }
+        }
+        if crate::vt_abi::amx_sgemm_rowmajor(batch, out_dim, in_dim, xs, &wf, outs) {
+            for b in 0..batch {
+                let (ax, row) = (&ax_all[b], &mut outs[b * out_dim..(b + 1) * out_dim]);
+                for r in 0..out_dim {
+                    let mut y = row[r] + bias.map(|v| v[r]).unwrap_or(0.0);
+                    let brow = &lora_b[r * LORA_R..(r + 1) * LORA_R];
+                    for k in 0..LORA_R { y += brow[k] * ax[k]; }
+                    row[r] = y;
+                }
+            }
+            return;
         }
     }
     let ax_ptr = ax_all.as_ptr() as usize;
@@ -714,7 +706,6 @@ pub fn q4_lora_matmul_batch(
             unsafe { *out_p.add(b * out_dim + r) = y; }
         }
     };
-
     if out_dim < 512 || pool.is_none() || pool.map(|p| p.n_threads).unwrap_or(1) <= 1 {
         for r in 0..out_dim { calc_row_batch(r); }
         return;
@@ -728,7 +719,6 @@ pub fn q4_lora_matmul_batch(
         for r in st..en { calc_row_batch(r); }
     });
 }
-
 struct LinearQ4 {
     in_dim: usize,
     #[allow(dead_code)]
@@ -739,7 +729,6 @@ struct LinearQ4 {
     lora_a: Vec<f32>,
     lora_b: Vec<f32>,
 }
-
 impl LinearQ4 {
     fn load(fl: &mut impl Read, flo: &mut impl Read, in_dim: usize, out_dim: usize, has_bias: bool) -> Result<Self, String> {
         let mut q4 = vec![0u8; out_dim * (in_dim / 2)];
@@ -750,14 +739,12 @@ impl LinearQ4 {
         let lora_b = read_f16_as_f32_vec(flo, out_dim * LORA_R)?;
         Ok(Self { in_dim, out_dim, q4, sc, bias, lora_a, lora_b })
     }
-
     fn forward_fast(&self, x: &[f32], qx: &QuantX, out: &mut [f32], pool: &WorkPool, use_avx2: bool) {
         q4_lora_matvec_fast(
             &self.q4, &self.sc, self.bias.as_deref(), &self.lora_a, &self.lora_b,
             x, qx, out, self.in_dim, Some(pool), use_avx2,
         );
     }
-
     fn forward_batch(&self, xs: &[f32], qxs: &[QuantX], outs: &mut [f32], batch: usize, pool: &WorkPool, use_avx2: bool) {
         q4_lora_matmul_batch(
             &self.q4, &self.sc, self.bias.as_deref(), &self.lora_a, &self.lora_b,
@@ -765,7 +752,6 @@ impl LinearQ4 {
         );
     }
 }
-
 struct Layer {
     in_norm: Vec<f32>,
     post_norm: Vec<f32>,
@@ -777,7 +763,6 @@ struct Layer {
     wu: LinearQ4,
     wd: LinearQ4,
 }
-
 // ---------- Pure-Rust GPT-2/Qwen2.5 Byte-Level BPE Tokenizer ----------
 fn build_byte_to_unicode() -> ([char; 256], HashMap<char, u8>) {
     let mut b2u = ['\0'; 256];
@@ -798,7 +783,6 @@ fn build_byte_to_unicode() -> ([char; 256], HashMap<char, u8>) {
     }
     (b2u, u2b)
 }
-
 fn parse_json_str_at(bytes: &[u8], i: &mut usize) -> Option<String> {
     if *i >= bytes.len() || bytes[*i] != b'"' { return None; }
     *i += 1;
@@ -848,13 +832,11 @@ fn parse_json_str_at(bytes: &[u8], i: &mut usize) -> Option<String> {
     }
     None
 }
-
 fn skip_ws(bytes: &[u8], i: &mut usize) {
     while *i < bytes.len() && matches!(bytes[*i], b' ' | b'\n' | b'\r' | b'\t') {
         *i += 1;
     }
 }
-
 fn find_key_value_start(src: &[u8], key: &str, start_from: usize) -> Option<usize> {
     let needle = format!("\"{key}\"");
     let nb = needle.as_bytes();
@@ -875,7 +857,6 @@ fn find_key_value_start(src: &[u8], key: &str, start_from: usize) -> Option<usiz
     }
     None
 }
-
 pub struct BpeTokenizer {
     vocab: HashMap<String, u32>,
     id_to_tok: Vec<String>,
@@ -884,14 +865,12 @@ pub struct BpeTokenizer {
     u2b: HashMap<char, u8>,
     specials: Vec<(String, u32)>,
 }
-
 impl BpeTokenizer {
     pub fn load(path: &Path) -> Result<Self, String> {
         let raw = fs::read(path).map_err(|e| format!("read_tok:{e}"))?;
         let (b2u, u2b) = build_byte_to_unicode();
         let mut vocab = HashMap::<String, u32>::with_capacity(VOCAB_SIZE);
         let mut max_id = 0usize;
-
         // Parse "model" -> "vocab" object
         let model_pos = find_key_value_start(&raw, "model", 0).ok_or("tok_no_model")?;
         let vocab_pos = find_key_value_start(&raw, "vocab", model_pos).ok_or("tok_no_vocab")?;
@@ -912,7 +891,6 @@ impl BpeTokenizer {
             if id as usize > max_id { max_id = id as usize; }
             vocab.insert(k, id);
         }
-
         // Parse "added_tokens" array
         let mut specials = Vec::new();
         if let Some(at_pos) = find_key_value_start(&raw, "added_tokens", 0) {
@@ -960,7 +938,6 @@ impl BpeTokenizer {
             }
         }
         specials.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
-
         // Parse "merges" array (supports both "a b" strings and ["a", "b"] pairs)
         let mut merges = HashMap::<(String, String), usize>::with_capacity(160_000);
         if let Some(m_pos) = find_key_value_start(&raw, "merges", model_pos) {
@@ -998,7 +975,6 @@ impl BpeTokenizer {
                 }
             }
         }
-
         let mut id_to_tok = vec![String::new(); max_id + 1];
         for (tok, &id) in &vocab {
             if (id as usize) < id_to_tok.len() {
@@ -1007,7 +983,6 @@ impl BpeTokenizer {
         }
         Ok(Self { vocab, id_to_tok, merges, b2u, u2b, specials })
     }
-
     fn encode_chunk(&self, chunk: &str, out: &mut Vec<u32>) {
         if chunk.is_empty() { return; }
         let mut syms: Vec<String> = chunk.bytes().map(|b| self.b2u[b as usize].to_string()).collect();
@@ -1033,7 +1008,6 @@ impl BpeTokenizer {
             }
         }
     }
-
     pub fn encode(&self, text: &str) -> Vec<u32> {
         let mut out = Vec::new();
         let mut pos = 0usize;
@@ -1083,7 +1057,6 @@ impl BpeTokenizer {
         }
         out
     }
-
     pub fn decode_tokens(&self, ids: &[u32]) -> String {
         let mut raw = Vec::new();
         for &id in ids {
@@ -1104,7 +1077,6 @@ impl BpeTokenizer {
         String::from_utf8_lossy(&raw).to_string()
     }
 }
-
 struct ScratchBuf {
     x: Vec<f32>,
     xn: Vec<f32>,
@@ -1118,7 +1090,6 @@ struct ScratchBuf {
     scores: Vec<f32>,
     qx: QuantX,
 }
-
 impl ScratchBuf {
     fn new() -> Self {
         Self {
@@ -1136,7 +1107,6 @@ impl ScratchBuf {
         }
     }
 }
-
 pub struct Tf12V10 {
     emb_i8: Vec<i8>,
     emb_sc: Vec<f32>,
@@ -1148,7 +1118,6 @@ pub struct Tf12V10 {
     rope_cos: Vec<f32>,
     rope_sin: Vec<f32>,
 }
-
 impl Tf12V10 {
     pub fn load(dir: &Path) -> Result<Self, String> {
         let emb_path = dir.join("tf12_v10_embed.bin");
@@ -1160,7 +1129,6 @@ impl Tf12V10 {
         let emb_i8: Vec<i8> = eb.into_iter().map(|b| b as i8).collect();
         let emb_sc = read_f32_vec(&mut fe, VOCAB_SIZE)?;
         let final_norm = read_f32_vec(&mut fe, D_MODEL)?;
-
         let mut flo = fs::File::open(&lora_path).map_err(|e| format!("open_lora:{e}"))?;
         let mut layers = Vec::with_capacity(N_LAYERS);
         for li in 0..N_LAYERS {
@@ -1177,7 +1145,6 @@ impl Tf12V10 {
             let wd = LinearQ4::load(&mut fl, &mut flo, FFN_DIM, D_MODEL, false)?;
             layers.push(Layer { in_norm, post_norm, wq, wk, wv, wo, wg, wu, wd });
         }
-
         let tok = BpeTokenizer::load(&tok_path)?;
         let n_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4);
         let pool = WorkPool::new(n_threads);
@@ -1187,7 +1154,6 @@ impl Tf12V10 {
         let use_avx2 = std::arch::is_aarch64_feature_detected!("dotprod");
         #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
         let use_avx2 = false;
-
         let half = HEAD_DIM / 2;
         let mut rope_cos = vec![0.0f32; MAX_SEQ * half];
         let mut rope_sin = vec![0.0f32; MAX_SEQ * half];
@@ -1201,18 +1167,15 @@ impl Tf12V10 {
         }
         Ok(Self { emb_i8, emb_sc, final_norm, layers, tok, pool, use_avx2, rope_cos, rope_sin })
     }
-
     pub fn simd_name(&self) -> &'static str {
         simd_backend_name(self.use_avx2)
     }
-
     fn rms_norm(x: &[f32], w: &[f32], out: &mut [f32]) {
         let mut ss = 0.0f32;
         for &v in x { ss += v * v; }
         let inv = 1.0 / (ss / (x.len() as f32) + RMS_EPS).sqrt();
         for i in 0..x.len() { out[i] = x[i] * inv * w[i]; }
     }
-
     fn apply_rope(&self, vec: &mut [f32], n_heads: usize, pos: usize) {
         let half = HEAD_DIM / 2;
         let cb = &self.rope_cos[pos * half..(pos + 1) * half];
@@ -1227,7 +1190,6 @@ impl Tf12V10 {
             }
         }
     }
-
     fn lm_head_argmax(&self, x_norm: &[f32], qx: &mut QuantX) -> u32 {
         qx.pack_i8_63(x_norm);
         let xq = &qx.full_63[..D_MODEL];
@@ -1284,7 +1246,6 @@ impl Tf12V10 {
         });
         parts.into_iter().max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)).map(|x| x.0).unwrap_or(0)
     }
-
     fn forward_token_buf(
         &self,
         tok: u32,
@@ -1298,11 +1259,9 @@ impl Tf12V10 {
         let es = self.emb_sc[tid];
         let erow = &self.emb_i8[tid * D_MODEL..(tid + 1) * D_MODEL];
         for j in 0..D_MODEL { sb.x[j] = (erow[j] as f32) * es; }
-
         let inv_sqrt_d = 1.0f32 / (HEAD_DIM as f32).sqrt();
         let group = N_HQ / N_HKV; // 6
         let use_avx2 = self.use_avx2;
-
         for (li, ly) in self.layers.iter().enumerate() {
             Self::rms_norm(&sb.x, &ly.in_norm, &mut sb.xn);
             sb.qx.pack_q4(&sb.xn);
@@ -1313,7 +1272,6 @@ impl Tf12V10 {
             self.apply_rope(&mut sb.k, N_HKV, pos);
             k_cache[li][pos * KV_DIM..(pos + 1) * KV_DIM].copy_from_slice(&sb.k);
             v_cache[li][pos * KV_DIM..(pos + 1) * KV_DIM].copy_from_slice(&sb.v);
-
             let kc = &k_cache[li];
             let vc = &v_cache[li];
             for hq in 0..N_HQ {
@@ -1343,11 +1301,9 @@ impl Tf12V10 {
                     for j in 0..HEAD_DIM { ah[j] += wt * vh[j]; }
                 }
             }
-
             sb.qx.pack_q4(&sb.attn);
             ly.wo.forward_fast(&sb.attn, &sb.qx, &mut sb.o, &self.pool, use_avx2);
             for j in 0..D_MODEL { sb.x[j] += sb.o[j]; }
-
             Self::rms_norm(&sb.x, &ly.post_norm, &mut sb.xn);
             sb.qx.pack_q4(&sb.xn);
             ly.wg.forward_fast(&sb.xn, &sb.qx, &mut sb.gate, &self.pool, use_avx2);
@@ -1365,7 +1321,6 @@ impl Tf12V10 {
         Self::rms_norm(&sb.x, &self.final_norm, &mut sb.xn);
         Some(self.lm_head_argmax(&sb.xn, &mut sb.qx))
     }
-
     fn prefill_batch(
         &self,
         toks: &[u32],
@@ -1378,7 +1333,6 @@ impl Tf12V10 {
         let mut v = self.prefill_batch_logits(toks, start_pos, k_cache, v_cache, sb, need_last_logits, false);
         v.pop()
     }
-
     fn prefill_batch_logits(
         &self,
         toks: &[u32],
@@ -1401,7 +1355,6 @@ impl Tf12V10 {
         let mut gate_b = vec![0.0f32; batch * FFN_DIM];
         let mut up_b = vec![0.0f32; batch * FFN_DIM];
         let mut qxs: Vec<QuantX> = (0..batch).map(|_| QuantX::new(FFN_DIM)).collect();
-
         for (b, &tok) in toks.iter().enumerate() {
             let tid = (tok as usize).min(VOCAB_SIZE - 1);
             let es = self.emb_sc[tid];
@@ -1409,11 +1362,9 @@ impl Tf12V10 {
             let dst = &mut x_b[b * D_MODEL..(b + 1) * D_MODEL];
             for j in 0..D_MODEL { dst[j] = (erow[j] as f32) * es; }
         }
-
         let inv_sqrt_d = 1.0f32 / (HEAD_DIM as f32).sqrt();
         let group = N_HQ / N_HKV; // 6
         let use_avx2 = self.use_avx2;
-
         for (li, ly) in self.layers.iter().enumerate() {
             for b in 0..batch {
                 Self::rms_norm(&x_b[b * D_MODEL..(b + 1) * D_MODEL], &ly.in_norm, &mut xn_b[b * D_MODEL..(b + 1) * D_MODEL]);
@@ -1422,7 +1373,6 @@ impl Tf12V10 {
             ly.wq.forward_batch(&xn_b, &qxs, &mut q_b, batch, &self.pool, use_avx2);
             ly.wk.forward_batch(&xn_b, &qxs, &mut k_b, batch, &self.pool, use_avx2);
             ly.wv.forward_batch(&xn_b, &qxs, &mut v_b, batch, &self.pool, use_avx2);
-
             for b in 0..batch {
                 let pos = start_pos + b;
                 self.apply_rope(&mut q_b[b * D_MODEL..(b + 1) * D_MODEL], N_HQ, pos);
@@ -1430,7 +1380,6 @@ impl Tf12V10 {
                 k_cache[li][pos * KV_DIM..(pos + 1) * KV_DIM].copy_from_slice(&k_b[b * KV_DIM..(b + 1) * KV_DIM]);
                 v_cache[li][pos * KV_DIM..(pos + 1) * KV_DIM].copy_from_slice(&v_b[b * KV_DIM..(b + 1) * KV_DIM]);
             }
-
             let kc = &k_cache[li];
             let vc = &v_cache[li];
             for b in 0..batch {
@@ -1466,10 +1415,8 @@ impl Tf12V10 {
                 }
                 qxs[b].pack_q4(ab);
             }
-
             ly.wo.forward_batch(&attn_b, &qxs, &mut o_b, batch, &self.pool, use_avx2);
             for j in 0..batch * D_MODEL { x_b[j] += o_b[j]; }
-
             for b in 0..batch {
                 Self::rms_norm(&x_b[b * D_MODEL..(b + 1) * D_MODEL], &ly.post_norm, &mut xn_b[b * D_MODEL..(b + 1) * D_MODEL]);
                 qxs[b].pack_q4(&xn_b[b * D_MODEL..(b + 1) * D_MODEL]);
@@ -1497,7 +1444,6 @@ impl Tf12V10 {
         Self::rms_norm(&x_b[(batch - 1) * D_MODEL..batch * D_MODEL], &self.final_norm, &mut sb.xn);
         vec![self.lm_head_argmax(&sb.xn, &mut sb.qx)]
     }
-
     pub fn generate_with_context(&self, prompt: &str, context: &str, max_new: usize) -> (String, usize, usize, u128, u128, u128) {
         let t0 = Instant::now();
         let formatted = if prompt.contains("<|im_start|>") {
@@ -1517,7 +1463,6 @@ impl Tf12V10 {
         let mut k_cache = vec![vec![0.0f32; MAX_SEQ * KV_DIM]; N_LAYERS];
         let mut v_cache = vec![vec![0.0f32; MAX_SEQ * KV_DIM]; N_LAYERS];
         let mut sb = ScratchBuf::new();
-
         const PREFILL_CHUNK: usize = 16;
         let mut next_tok = 0u32;
         let mut st = 0usize;
@@ -1569,14 +1514,12 @@ impl Tf12V10 {
         (txt.trim().to_string(), n_p, gen.len(), total_ms, prefill_ms, decode_ms)
     }
 }
-
 pub fn default_llm_dir() -> PathBuf {
     if let Ok(d) = std::env::var("K12_LLM_DIR") {
         if !d.trim().is_empty() { return PathBuf::from(d); }
     }
     PathBuf::from("/opt/k12-pure")
 }
-
 fn llm_err_json(msg: &str) -> String {
     let mut m = BTreeMap::new();
     m.insert("ok".into(), GridVal::Bool(false));
@@ -1585,7 +1528,6 @@ fn llm_err_json(msg: &str) -> String {
     m.insert("error".into(), GridVal::Str(msg.to_string()));
     GridVal::map(m).to_json()
 }
-
 pub fn handle_llm_json(req_json: &str, model_opt: &mut Option<Tf12V10>, dir: &Path) -> String {
     let parsed = match json_parse(req_json) {
         Ok(GridVal::Map(m)) => m,
@@ -1627,11 +1569,9 @@ pub fn handle_llm_json(req_json: &str, model_opt: &mut Option<Tf12V10>, dir: &Pa
     m.insert("zero_python".into(), GridVal::Bool(true));
     GridVal::map(m).to_json()
 }
-
 fn now_secs_u64() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
-
 pub fn run_llm_worker(model_dir: &Path, idle_secs: u64) {
     let last_req = Arc::new(AtomicU64::new(now_secs_u64()));
     let busy = Arc::new(AtomicBool::new(false));
@@ -1663,7 +1603,6 @@ pub fn run_llm_worker(model_dir: &Path, idle_secs: u64) {
         }
     }
 }
-
 pub fn bench_simd_q4_i8() -> String {
     const ROWS: usize = 256;
     const IN_DIM: usize = 1536;
@@ -1693,7 +1632,6 @@ pub fn bench_simd_q4_i8() -> String {
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let fast = false;
     let backend = simd_backend_name(fast);
-
     let mut exact = true;
     for r in 0..ROWS {
         let rb = &q4[r * RB..(r + 1) * RB];
@@ -1708,7 +1646,6 @@ pub fn bench_simd_q4_i8() -> String {
         };
         if ref_v != simd_v { exact = false; break; }
     }
-
     let t0 = Instant::now();
     let mut acc_sc = 0i64;
     for _ in 0..ITERS {
@@ -1719,7 +1656,6 @@ pub fn bench_simd_q4_i8() -> String {
     }
     std::hint::black_box(acc_sc);
     let sc_us = t0.elapsed().as_micros().max(1) as f64;
-
     let t1 = Instant::now();
     let mut acc_si = 0i64;
     for _ in 0..ITERS {
@@ -1747,7 +1683,6 @@ pub fn bench_simd_q4_i8() -> String {
         exact && exact_acc, sc_us as u64, si_us as u64
     )
 }
-
 pub fn speculative_ngram_propose(history: &[u32], max_draft: usize) -> Vec<u32> {
     let hl = history.len();
     for n in [3usize, 2usize] {
@@ -1764,7 +1699,6 @@ pub fn speculative_ngram_propose(history: &[u32], max_draft: usize) -> Vec<u32> 
     }
     Vec::new()
 }
-
 pub fn bench_speculative_ngram() -> String {
     let motif: [u32; 8] = [10, 21, 32, 43, 54, 65, 76, 87];
     let mut seq = Vec::with_capacity(256);

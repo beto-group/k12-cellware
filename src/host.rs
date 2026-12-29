@@ -1,6 +1,5 @@
 //! K12 Pure-Grid OS Host I/O (HTTP server, stream proxy, static/public serving, native fetch hooks).
 //! Compiled on non-`wasm32` targets only.
-
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::fs;
@@ -10,9 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
 use crate::vm::{GridFabric, GridVal};
-
 pub type NativeBytesSink = extern "C" fn(ctx: *mut c_void, data: *const u8, len: usize);
 pub type NativeFetchCb = extern "C" fn(
     url_ptr: *const u8,
@@ -35,22 +32,18 @@ pub type NativeStreamCb = extern "C" fn(
     sink: NativeBytesSink,
     sink_ctx: *mut c_void,
 ) -> i32;
-
 static NATIVE_FETCH_CB: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static NATIVE_STREAM_CB: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-
 #[cfg_attr(not(k12_lib), allow(dead_code))]
 pub fn set_native_fetch_cb(cb: Option<NativeFetchCb>) {
     let ptr = cb.map(|f| f as *mut c_void).unwrap_or(std::ptr::null_mut());
     NATIVE_FETCH_CB.store(ptr, Ordering::SeqCst);
 }
-
 #[cfg_attr(not(k12_lib), allow(dead_code))]
 pub fn set_native_stream_cb(cb: Option<NativeStreamCb>) {
     let ptr = cb.map(|f| f as *mut c_void).unwrap_or(std::ptr::null_mut());
     NATIVE_STREAM_CB.store(ptr, Ordering::SeqCst);
 }
-
 extern "C" fn vec_sink(ctx: *mut c_void, data: *const u8, len: usize) {
     if ctx.is_null() || data.is_null() || len == 0 {
         return;
@@ -65,14 +58,12 @@ extern "C" fn vec_sink(ctx: *mut c_void, data: *const u8, len: usize) {
         buf.extend_from_slice(std::slice::from_raw_parts(data, take));
     }
 }
-
 pub fn default_cold_path() -> PathBuf {
     if let Ok(p) = std::env::var("K12_COLD_FILE") { return PathBuf::from(p); }
     let exe_rel = std::env::current_exe().ok().and_then(|p| p.parent().and_then(|d| d.parent()).and_then(|d| d.parent()).map(|d| d.join("k12_cold.k12f")));
     if let Some(p) = exe_rel { if p.exists() { return p; } }
     PathBuf::from("k12_cold.k12f")
 }
-
 enum PreparedHttpResp {
     PackPublic { bytes: Vec<u8>, ct: String, cc: String },
     LocalFile { full_path: PathBuf, ct: String, cc: String, range: Option<String>, head_only: bool },
@@ -86,25 +77,20 @@ enum PreparedHttpResp {
     PreviewPng(String),
     Standard { status: i64, headers: String, body: String },
 }
-
 static RENDER_ACTIVE: AtomicUsize = AtomicUsize::new(0);
 static RENDER_SEQ: AtomicUsize = AtomicUsize::new(0);
-
 struct RenderGuard;
 impl Drop for RenderGuard {
     fn drop(&mut self) { RENDER_ACTIVE.store(0, Ordering::Release); }
 }
-
 struct TmpDirGuard(PathBuf);
 impl Drop for TmpDirGuard {
     fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
 }
-
 pub struct StudioRenderJob {
     _guard: Option<RenderGuard>,
     result: Result<(String, bool, bool, Option<PathBuf>), (i64, String)>,
 }
-
 fn b64_decode_bytes(s: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let mut buf = 0u32;
@@ -128,7 +114,6 @@ fn b64_decode_bytes(s: &str) -> Vec<u8> {
     }
     out
 }
-
 fn extract_wav_pcm16_f32(wav: &[u8]) -> Option<(Vec<f32>, u32)> {
     if wav.len() < 44 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" { return None; }
     let mut pos = 12usize;
@@ -157,7 +142,6 @@ fn extract_wav_pcm16_f32(wav: &[u8]) -> Option<(Vec<f32>, u32)> {
     }
     None
 }
-
 fn resample_linear(src: &[f32], src_sr: u32, dst_sr: u32) -> Vec<f32> {
     if src_sr == dst_sr || src.is_empty() { return src.to_vec(); }
     let n = ((src.len() as u64) * (dst_sr as u64) / (src_sr as u64)) as usize;
@@ -170,7 +154,6 @@ fn resample_linear(src: &[f32], src_sr: u32, dst_sr: u32) -> Vec<f32> {
         src[i0] + (src[i1] - src[i0]) * f
     }).collect()
 }
-
 pub fn synth_abc_pcm16k(events: &[GridVal], dur_s: f64, speech_span: Option<(f64, f64)>, base_vol: f64, duck_db: f64) -> Vec<f32> {
     const SR: usize = 16_000;
     let total = ((dur_s.max(0.5) * SR as f64).round() as usize).min(SR * 30);
@@ -263,12 +246,10 @@ pub fn synth_abc_pcm16k(events: &[GridVal], dur_s: f64, speech_span: Option<(f64
     for i in d2..total { buf[i] += buf[i - d2] * 0.14; }
     buf
 }
-
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn build_studio_audio_and_align(fab: &mut GridFabric, raw_body: &str) -> Result<(GridVal, Vec<u8>, bool), (i64, String)> {
     build_studio_audio_and_align_with_voice(fab, raw_body, None)
 }
-
 pub fn build_studio_audio_and_align_with_voice(fab: &mut GridFabric, raw_body: &str, pre_voice_wav: Option<&[u8]>) -> Result<(GridVal, Vec<u8>, bool), (i64, String)> {
     const SR: u32 = 16_000;
     let parsed = crate::vm::json_parse(raw_body)
@@ -285,7 +266,6 @@ pub fn build_studio_audio_and_align_with_voice(fab: &mut GridFabric, raw_body: &
     let ref_url = ac.as_ref().and_then(|a| a.get("ref_url")).map(|v| v.as_str_owned()).unwrap_or_default();
     let use_voice = ac.as_ref().and_then(|a| a.get("use_voice")).map(|v| v.as_bool()).unwrap_or(!script.trim().is_empty()) && !script.trim().is_empty();
     let voff = 0.3f64;
-
     let mut voice_pcm: Vec<f32> = Vec::new();
     let mut voice_dur_s = 0.0f64;
     if use_voice {
@@ -330,7 +310,6 @@ pub fn build_studio_audio_and_align_with_voice(fab: &mut GridFabric, raw_body: &
             }
         }
     }
-
     let aligned_val = fab.call_grid("SYNTH12", "align-timeline", &[
         tl0.clone(),
         GridVal::Str(script),
@@ -344,7 +323,6 @@ pub fn build_studio_audio_and_align_with_voice(fab: &mut GridFabric, raw_body: &
     };
     let target_dur = am.get("duration_s").map(|v| v.as_f64()).unwrap_or(9.0).clamp(1.0, 60.0);
     let aligned_tl = am.get("timeline").cloned().unwrap_or(tl0);
-
     let sc_val = fab.call_grid("ABC12", "make-score", &[GridVal::Str(music), GridVal::Float(target_dur), GridVal::Int(bpm)])
         .map_err(|e| (500, format!("{{\"ok\":false,\"error\":\"abc_err\",\"detail\":\"{}\"}}", html_escape_attr(&e))))?;
     let events = match sc_val {
@@ -362,7 +340,6 @@ pub fn build_studio_audio_and_align_with_voice(fab: &mut GridFabric, raw_body: &
     let wav = crate::voice::encode_wav_pcm16(&mix, SR);
     Ok((aligned_tl, wav, voice_dur_s > 0.0))
 }
-
 fn ffmpeg_bin() -> &'static str {
     static BIN: OnceLock<String> = OnceLock::new();
     BIN.get_or_init(|| {
@@ -372,7 +349,6 @@ fn ffmpeg_bin() -> &'static str {
         "ffmpeg".to_string()
     })
 }
-
 fn rsvg_convert_bin() -> Option<&'static str> {
     static BIN: OnceLock<Option<String>> = OnceLock::new();
     BIN.get_or_init(|| {
@@ -388,7 +364,6 @@ fn rsvg_convert_bin() -> Option<&'static str> {
         if ok { Some("rsvg-convert".to_string()) } else { None }
     }).as_deref()
 }
-
 fn ffmpeg_has_videotoolbox() -> bool {
     static HAS: OnceLock<bool> = OnceLock::new();
     *HAS.get_or_init(|| {
@@ -403,11 +378,9 @@ fn ffmpeg_has_videotoolbox() -> bool {
             .unwrap_or(false)
     })
 }
-
 fn svg_raster_available() -> bool {
     true
 }
-
 pub fn prepare_studio_frames(
     fab: &mut GridFabric,
     raw_body: &str,
@@ -488,7 +461,6 @@ pub fn prepare_studio_frames(
     };
     Ok((fps, w, h, frames))
 }
-
 fn toolbox_ffmpeg_args(
     fab: &mut GridFabric,
     w: u32,
@@ -530,7 +502,6 @@ fn toolbox_ffmpeg_args(
     }
     Some(out)
 }
-
 pub fn encode_svgs_to_mp4_with_plan(
     fps: u32,
     out_w: u32,
@@ -776,7 +747,6 @@ pub fn encode_svgs_to_mp4_with_plan(
     }
     fs::read(&out_path).map_err(|e| (500, format!("{{\"ok\":false,\"error\":\"mp4_read_err\",\"detail\":\"{e}\"}}")))
 }
-
 pub fn render_svg_to_png(svg: &str) -> Result<Vec<u8>, (i64, String)> {
     if !svg_raster_available() {
         return Err((501, "{\"ok\":false,\"error\":\"svg_decoder_unavailable_use_vps\"}".into()));
@@ -805,7 +775,6 @@ pub fn render_svg_to_png(svg: &str) -> Result<Vec<u8>, (i64, String)> {
     }
     fs::read(&out_p).map_err(|e| (500, format!("{{\"ok\":false,\"error\":\"png_read_err\",\"detail\":\"{e}\"}}")))
 }
-
 fn handle_preview_png<W: Write>(svg: String, writer: &mut W) {
     match render_svg_to_png(&svg) {
         Ok(bytes) => {
@@ -823,7 +792,6 @@ fn handle_preview_png<W: Write>(svg: String, writer: &mut W) {
         }
     }
 }
-
 pub fn render_timeline_to_mp4_with_voice(fab: &mut GridFabric, raw_body: &str, force_draft: bool, pre_voice_wav: Option<&[u8]>) -> Result<Vec<u8>, (i64, String)> {
     let has_audio = crate::vm::json_parse(raw_body)
         .ok()
@@ -843,7 +811,6 @@ pub fn render_timeline_to_mp4_with_voice(fab: &mut GridFabric, raw_body: &str, f
         encode_svgs_to_mp4_with_plan(fps, w, h, &frames, None, gargs)
     }
 }
-
 fn handle_studio_render<W: Write>(job: StudioRenderJob, writer: &mut W) {
     let mut is_audio = false;
     let encoded: Result<Vec<u8>, (i64, String)> = match &job.result {
@@ -934,7 +901,6 @@ fn handle_studio_render<W: Write>(job: StudioRenderJob, writer: &mut W) {
         }
     }
 }
-
 pub fn html_escape_attr(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -949,7 +915,6 @@ pub fn html_escape_attr(s: &str) -> String {
     }
     out
 }
-
 fn strip_meta_csp_tags(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
@@ -975,7 +940,6 @@ fn strip_meta_csp_tags(html: &str) -> String {
     out.push_str(rest);
     out
 }
-
 pub fn inject_page_head(html: &str, inj: &str) -> String {
     let cleaned = strip_meta_csp_tags(html);
     let low = cleaned.to_ascii_lowercase();
@@ -995,7 +959,6 @@ pub fn inject_page_head(html: &str, inj: &str) -> String {
     }
     format!("{inj}{cleaned}")
 }
-
 fn handle_page_proxy<W: Write>(pp: &BTreeMap<String, GridVal>, writer: &mut W, fab_lock: Option<&Arc<Mutex<GridFabric>>>) {
     if crate::sandbox::is_sandboxed() {
         write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_by_sandbox\"}");
@@ -1077,7 +1040,6 @@ fn handle_page_proxy<W: Write>(pp: &BTreeMap<String, GridVal>, writer: &mut W, f
     let _ = writer.write_all(final_html.as_bytes());
     let _ = writer.flush();
 }
-
 pub(crate) fn is_safe_public_url(u: &str) -> bool {
     let t = u.trim();
     if t.is_empty() || t.len() > 4096 || t.starts_with('-') || t.contains(['\r', '\n', '\0']) {
@@ -1086,34 +1048,28 @@ pub(crate) fn is_safe_public_url(u: &str) -> bool {
     let Some(host) = extract_fetch_host(t) else { return false; };
     is_ssrf_ip_host(&host, false).is_none()
 }
-
 static VOICE_ACTIVE: AtomicUsize = AtomicUsize::new(0);
 struct VoiceGuard;
 impl Drop for VoiceGuard {
     fn drop(&mut self) { VOICE_ACTIVE.fetch_sub(1, Ordering::AcqRel); }
 }
-
 static RESEARCH_ACTIVE: AtomicUsize = AtomicUsize::new(0);
 struct ResearchGuard;
 impl Drop for ResearchGuard {
     fn drop(&mut self) { RESEARCH_ACTIVE.fetch_sub(1, Ordering::AcqRel); }
 }
-
 static LLM_ACTIVE: AtomicUsize = AtomicUsize::new(0);
 struct LlmGuard;
 impl Drop for LlmGuard {
     fn drop(&mut self) { LLM_ACTIVE.fetch_sub(1, Ordering::AcqRel); }
 }
-
 struct LlmWorker {
     child: std::process::Child,
     stdin: std::process::ChildStdin,
     stdout: BufReader<std::process::ChildStdout>,
     model_dir: String,
 }
-
 static LLM_WORKER: OnceLock<Mutex<Option<LlmWorker>>> = OnceLock::new();
-
 fn spawn_llm_worker(model_dir: &str) -> Result<LlmWorker, String> {
     let exe = std::env::current_exe().map_err(|_| "missing_current_exe".to_string())?;
     let mut child = std::process::Command::new(exe)
@@ -1127,7 +1083,6 @@ fn spawn_llm_worker(model_dir: &str) -> Result<LlmWorker, String> {
     let stdout = BufReader::new(child.stdout.take().ok_or("missing_llm_stdout")?);
     Ok(LlmWorker { child, stdin, stdout, model_dir: model_dir.to_string() })
 }
-
 fn call_llm_worker(model_dir: &str, body: &str) -> Result<String, String> {
     let clean = body.replace(['\r', '\n'], " ");
     let slot = LLM_WORKER.get_or_init(|| Mutex::new(None));
@@ -1163,7 +1118,6 @@ fn call_llm_worker(model_dir: &str, body: &str) -> Result<String, String> {
     }
     Err("llm_worker_retry_exhausted".into())
 }
-
 fn handle_llm_gen<W: Write>(lm: &BTreeMap<String, GridVal>, writer: &mut W, fab_lock: Option<&Arc<Mutex<GridFabric>>>) {
     if LLM_ACTIVE.fetch_add(1, Ordering::AcqRel) >= 2 {
         LLM_ACTIVE.fetch_sub(1, Ordering::AcqRel);
@@ -1250,16 +1204,13 @@ fn handle_llm_gen<W: Write>(lm: &BTreeMap<String, GridVal>, writer: &mut W, fab_
         }
     }
 }
-
 struct VoiceWorker {
     child: std::process::Child,
     stdin: std::process::ChildStdin,
     stdout: BufReader<std::process::ChildStdout>,
     cold: String,
 }
-
 static VOICE_WORKER: OnceLock<Mutex<Option<VoiceWorker>>> = OnceLock::new();
-
 fn spawn_voice_worker(cold_str: &str) -> Result<VoiceWorker, String> {
     let exe = std::env::current_exe().map_err(|_| "missing_current_exe".to_string())?;
     let mut child = std::process::Command::new(exe)
@@ -1273,7 +1224,6 @@ fn spawn_voice_worker(cold_str: &str) -> Result<VoiceWorker, String> {
     let stdout = BufReader::new(child.stdout.take().ok_or("missing_worker_stdout")?);
     Ok(VoiceWorker { child, stdin, stdout, cold: cold_str.to_string() })
 }
-
 fn call_voice_worker(cold_str: &str, body: &str) -> Result<String, String> {
     let clean = body.replace(['\r', '\n'], " ");
     let slot = VOICE_WORKER.get_or_init(|| Mutex::new(None));
@@ -1309,7 +1259,6 @@ fn call_voice_worker(cold_str: &str, body: &str) -> Result<String, String> {
     }
     Err("voice_worker_retry_exhausted".into())
 }
-
 fn handle_voice_clone<W: Write>(vc: &BTreeMap<String, GridVal>, writer: &mut W, fab_lock: Option<&Arc<Mutex<GridFabric>>>) {
     if VOICE_ACTIVE.fetch_add(1, Ordering::AcqRel) >= 4 {
         VOICE_ACTIVE.fetch_sub(1, Ordering::AcqRel);
@@ -1371,7 +1320,6 @@ fn handle_voice_clone<W: Write>(vc: &BTreeMap<String, GridVal>, writer: &mut W, 
     }
     write_simple_json(writer, "200 OK", &resp_json);
 }
-
 fn valid_profile_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 32
@@ -1380,7 +1328,6 @@ fn valid_profile_id(id: &str) -> bool {
         && !id.to_ascii_lowercase().contains("secret")
         && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
 }
-
 fn load_profiles_vec(vp_dir: &Path) -> Vec<GridVal> {
     let p = vp_dir.join("profiles.json");
     let Ok(txt) = fs::read_to_string(&p) else { return Vec::new(); };
@@ -1389,7 +1336,6 @@ fn load_profiles_vec(vp_dir: &Path) -> Vec<GridVal> {
         _ => Vec::new(),
     }
 }
-
 fn save_profiles_vec(vp_dir: &Path, items: &[GridVal]) -> Result<(), String> {
     fs::create_dir_all(vp_dir).map_err(|e| format!("mkdir_err:{e}"))?;
     let tmp = vp_dir.join("profiles.json.tmp");
@@ -1399,7 +1345,6 @@ fn save_profiles_vec(vp_dir: &Path, items: &[GridVal]) -> Result<(), String> {
     fs::rename(&tmp, &dst).map_err(|e| format!("rename_err:{e}"))?;
     Ok(())
 }
-
 fn handle_voice_profile<W: Write>(vp: &BTreeMap<String, GridVal>, writer: &mut W) {
     let get_s = |k: &str| vp.get(k).map(|v| v.as_str_owned()).unwrap_or_default();
     let action = get_s("action");
@@ -1515,7 +1460,6 @@ fn handle_voice_profile<W: Write>(vp: &BTreeMap<String, GridVal>, writer: &mut W
     }
     write_simple_json(writer, "400 Bad Request", "{\"ok\":false,\"error\":\"unknown_voice_profile_action\"}");
 }
-
 fn handle_research<W: Write>(rm: &BTreeMap<String, GridVal>, writer: &mut W, _fab_lock: Option<&Arc<Mutex<GridFabric>>>) {
     if RESEARCH_ACTIVE.fetch_add(1, Ordering::AcqRel) >= 4 {
         RESEARCH_ACTIVE.fetch_sub(1, Ordering::AcqRel);
@@ -1534,7 +1478,6 @@ fn handle_research<W: Write>(rm: &BTreeMap<String, GridVal>, writer: &mut W, _fa
     };
     let cold_str = rm.get("cold_path").map(|v| v.as_str_owned()).filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| default_cold_path().to_string_lossy().to_string());
-
     let mut ctx_map = BTreeMap::new();
     let mut stt_ms: i64 = 0;
     if stt_on && !url.trim().is_empty() {
@@ -1587,7 +1530,6 @@ fn handle_research<W: Write>(rm: &BTreeMap<String, GridVal>, writer: &mut W, _fa
     };
     write_simple_json(writer, "200 OK", &resp_json);
 }
-
 fn read_bounded_line<R: Read>(reader: &mut BufReader<R>, max_bytes: usize) -> Option<String> {
     let mut buf = Vec::new();
     let mut total = 0usize;
@@ -1613,7 +1555,6 @@ fn read_bounded_line<R: Read>(reader: &mut BufReader<R>, max_bytes: usize) -> Op
     }
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
-
 fn parse_http_request<R: Read>(reader: &mut BufReader<R>, transport: &str) -> Option<BTreeMap<String, GridVal>> {
     let req_line = read_bounded_line(reader, 8192)?;
     if req_line.trim().is_empty() { return None; }
@@ -1659,7 +1600,6 @@ fn parse_http_request<R: Read>(reader: &mut BufReader<R>, transport: &str) -> Op
     req.insert("transport".into(), GridVal::Str(transport.to_string()));
     Some(req)
 }
-
 fn eval_http_request(req: BTreeMap<String, GridVal>, fab: &mut GridFabric) -> PreparedHttpResp {
     let head_only = req.get("method").map(|v| v.as_str_owned() == "HEAD").unwrap_or(false);
     let req_path = req.get("path").map(|v| v.as_str_owned()).unwrap_or_default();
@@ -1804,7 +1744,6 @@ fn eval_http_request(req: BTreeMap<String, GridVal>, fab: &mut GridFabric) -> Pr
         Err(e) => PreparedHttpResp::Standard { status: 500, headers: "Content-Type: text/plain\r\n".into(), body: e },
     }
 }
-
 fn write_prepared_standard<W: Write>(writer: &mut W, status: i64, headers: &str, body: &str) {
     let reason = http_reason(status);
     let head = format!("HTTP/1.1 {status} {reason}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
@@ -1812,7 +1751,6 @@ fn write_prepared_standard<W: Write>(writer: &mut W, status: i64, headers: &str,
     let _ = writer.write_all(body.as_bytes());
     let _ = writer.flush();
 }
-
 fn parse_byte_range(hdr: &str, total: u64) -> Option<Result<(u64, u64), ()>> {
     let t = hdr.trim();
     if t.len() <= 6 || !t[..6].eq_ignore_ascii_case("bytes=") { return None; }
@@ -1836,7 +1774,6 @@ fn parse_byte_range(hdr: &str, total: u64) -> Option<Result<(u64, u64), ()>> {
         Some(Ok((s, e.min(total - 1))))
     }
 }
-
 fn write_local_file<W: Write>(writer: &mut W, full_path: &Path, ct: &str, cc: &str, range: Option<&str>, head_only: bool) {
     let mut file = match fs::File::open(full_path) {
         Ok(f) => f,
@@ -1887,7 +1824,6 @@ fn write_local_file<W: Write>(writer: &mut W, full_path: &Path, ct: &str, cc: &s
     }
     let _ = writer.flush();
 }
-
 pub fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut W, fab: &mut GridFabric, transport: &str) -> bool {
     let Some(req) = parse_http_request(reader, transport) else { return false; };
     match eval_http_request(req, fab) {
@@ -1940,7 +1876,6 @@ pub fn handle_http_io<R: Read, W: Write>(reader: &mut BufReader<R>, writer: &mut
         }
     }
 }
-
 fn host_http_fetch_err(url: &str, driver: &str, err: &str) -> GridVal {
     let mut m = BTreeMap::new();
     m.insert("ok".into(), GridVal::Bool(false));
@@ -1949,7 +1884,6 @@ fn host_http_fetch_err(url: &str, driver: &str, err: &str) -> GridVal {
     m.insert("error".into(), GridVal::Str(err.to_string()));
     GridVal::map(m)
 }
-
 fn extract_fetch_host_port(url: &str) -> Option<(String, u16)> {
     let lower = url.to_ascii_lowercase();
     let (def_port, rest) = if let Some(r) = lower.strip_prefix("https://") {
@@ -1979,11 +1913,9 @@ fn extract_fetch_host_port(url: &str) -> Option<(String, u16)> {
     };
     Some((host.to_string(), port))
 }
-
 fn extract_fetch_host(url: &str) -> Option<String> {
     extract_fetch_host_port(url).map(|(h, _)| h)
 }
-
 fn resolve_safe_ip(host: &str, port: u16, allow_local: bool) -> Result<std::net::IpAddr, &'static str> {
     let bare = host.trim_matches(|c| c == '[' || c == ']').trim_end_matches('.');
     if bare == "metadata.google.internal" || bare == "0.0.0.0" {
@@ -2009,7 +1941,6 @@ fn resolve_safe_ip(host: &str, port: u16, allow_local: bool) -> Result<std::net:
     }
     picked.ok_or("dns_resolve_failed")
 }
-
 fn resolve_redirect_url(base: &str, loc: &str) -> Option<String> {
     let l = loc.trim();
     if l.is_empty() || l.contains(['\r', '\n', '\0']) { return None; }
@@ -2039,7 +1970,6 @@ fn resolve_redirect_url(base: &str, loc: &str) -> Option<String> {
     let base_dir = base_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
     Some(format!("{origin}{base_dir}/{l}"))
 }
-
 fn parse_first_status_and_location(raw: &[u8]) -> (u16, Option<String>) {
     let mut rem = raw;
     let mut last_code = 0u16;
@@ -2072,7 +2002,6 @@ fn parse_first_status_and_location(raw: &[u8]) -> (u16, Option<String>) {
     }
     (last_code, last_loc)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn curl_fetch_checked(
     start_url: &str,
@@ -2140,7 +2069,6 @@ fn curl_fetch_checked(
     }
     Err("too_many_redirects".into())
 }
-
 fn is_rfc1918_172(host: &str) -> bool {
     let mut parts = host.split('.');
     if parts.next() != Some("172") { return false; }
@@ -2149,7 +2077,6 @@ fn is_rfc1918_172(host: &str) -> bool {
         None => false,
     }
 }
-
 fn http_reason(code: i64) -> &'static str {
     match code {
         200 => "OK",
@@ -2166,7 +2093,6 @@ fn http_reason(code: i64) -> &'static str {
         _ => "OK",
     }
 }
-
 fn is_blocked_ip(ip: std::net::IpAddr, allow_local: bool) -> bool {
     match ip {
         std::net::IpAddr::V4(v4) => {
@@ -2192,7 +2118,6 @@ fn is_blocked_ip(ip: std::net::IpAddr, allow_local: bool) -> bool {
         }
     }
 }
-
 pub(crate) fn is_ssrf_ip_host(host: &str, allow_local: bool) -> Option<&'static str> {
     let bare = host.trim_matches(|c| c == '[' || c == ']').trim_end_matches('.');
     if bare == "metadata.google.internal"
@@ -2229,17 +2154,14 @@ pub(crate) fn is_ssrf_ip_host(host: &str, allow_local: bool) -> Option<&'static 
     }
     None
 }
-
 fn find_subseq(hay: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || hay.len() < needle.len() { return None; }
     hay.windows(needle.len()).position(|w| w == needle)
 }
-
 fn rfind_subseq(hay: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || hay.len() < needle.len() { return None; }
     hay.windows(needle.len()).rposition(|w| w == needle)
 }
-
 pub fn parse_curl_http_output(raw: &[u8], orig_url: &str) -> (String, bool, String, Vec<u8>) {
     let marker = b"\n__K12_EFF_URL__";
     let (resp_bytes, eff_url) = if let Some(pos) = rfind_subseq(raw, marker) {
@@ -2294,7 +2216,6 @@ pub fn parse_curl_http_output(raw: &[u8], orig_url: &str) -> (String, bool, Stri
     let embeddable = is_html && !frame_blocked && eff_url.to_ascii_lowercase().starts_with("https://");
     (eff_url, embeddable, content_type, rem.to_vec())
 }
-
 pub fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -2317,7 +2238,6 @@ pub fn percent_decode(s: &str) -> String {
     }
     String::from_utf8_lossy(&out).to_string()
 }
-
 pub struct FetchPolicy {
     pub blocked: bool,
     pub ipv4: bool,
@@ -2327,24 +2247,20 @@ pub struct FetchPolicy {
     pub media_cdn: bool,
     pub ua: String,
 }
-
 impl Default for FetchPolicy {
     fn default() -> Self {
         Self { blocked: false, ipv4: false, skip_range: false, media_cdn: false, ua: "K12-Pure/1.0".into() }
     }
 }
-
 fn clean_hdr_val(s: &str, max_len: usize) -> String {
     s.chars().filter(|c| !matches!(c, '\r' | '\n' | '\0')).take(max_len).collect()
 }
-
 fn clean_range_val(r: &str) -> Option<String> {
     let s = r.trim();
     if s.starts_with("bytes=") && s.len() > 6 && s.len() <= 64
         && s[6..].bytes().all(|b| b.is_ascii_digit() || matches!(b, b'-' | b',' | b' '))
     { Some(s.to_string()) } else { None }
 }
-
 pub fn query_grid_fetch_policy(fab: &mut GridFabric, host: &str) -> FetchPolicy {
     match fab.call_grid("TL12", "fetch-policy", &[GridVal::Str(host.to_string())]) {
         Ok(GridVal::Map(m)) => {
@@ -2360,7 +2276,6 @@ pub fn query_grid_fetch_policy(fab: &mut GridFabric, host: &str) -> FetchPolicy 
         _ => FetchPolicy::default(),
     }
 }
-
 fn write_simple_json<W: Write>(writer: &mut W, status: &str, body: &str) {
     let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
@@ -2370,7 +2285,6 @@ fn write_simple_json<W: Write>(writer: &mut W, status: &str, body: &str) {
     let _ = writer.write_all(body.as_bytes());
     let _ = writer.flush();
 }
-
 fn handle_stream_proxy<W: Write>(sp: &BTreeMap<String, GridVal>, writer: &mut W, mut fab: Option<&mut GridFabric>) {
     if crate::sandbox::is_sandboxed() {
         write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_by_sandbox\"}");
@@ -2612,7 +2526,6 @@ fn handle_stream_proxy<W: Write>(sp: &BTreeMap<String, GridVal>, writer: &mut W,
     }
     let _ = writer.flush(); let _ = child.wait();
 }
-
 pub fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: bool, mut fab: Option<&mut GridFabric>) -> GridVal {
     if crate::sandbox::is_sandboxed() {
         return host_http_fetch_err(raw_url, "sandbox", "blocked_by_sandbox");
@@ -2753,14 +2666,12 @@ pub fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local:
         }
     }
 }
-
 pub fn host_http_fetch(raw_url: &str, post_body: Option<&str>, fab: Option<&mut GridFabric>) -> GridVal {
     let allow_local = std::env::var("K12_FETCH_ALLOW_LOCAL")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
     host_http_fetch_opts(raw_url, post_body, allow_local, fab)
 }
-
 pub fn host_http_fetch_many(urls: &[String], timeout_secs: u64, fab: &mut GridFabric) -> GridVal {
     let allow_local = std::env::var("K12_FETCH_ALLOW_LOCAL")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
@@ -2855,7 +2766,6 @@ pub fn host_http_fetch_many(urls: &[String], timeout_secs: u64, fab: &mut GridFa
     }
     GridVal::list(results.into_iter().map(|o| o.unwrap_or_else(|| host_http_fetch_err("", "guard", "missing"))).collect())
 }
-
 fn handle_stream_proxy_locked<W: Write>(sp: &BTreeMap<String, GridVal>, writer: &mut W, fab_lock: &Arc<Mutex<GridFabric>>) {
     let get_s = |k: &str| sp.get(k).map(|v| v.as_str_owned()).unwrap_or_default();
     let get_b = |k: &str| sp.get(k).map(|v| v.as_bool()).unwrap_or(false);
@@ -2914,12 +2824,10 @@ fn handle_stream_proxy_locked<W: Write>(sp: &BTreeMap<String, GridVal>, writer: 
     let _ = writer.write_all(&body_bytes[..cap]);
     let _ = writer.flush();
 }
-
 struct ActiveGuard(Arc<AtomicUsize>);
 impl Drop for ActiveGuard {
     fn drop(&mut self) { self.0.fetch_sub(1, Ordering::AcqRel); }
 }
-
 fn handle_http_conn_shared(mut stream: TcpStream, fab_lock: Arc<Mutex<GridFabric>>, transport: &str) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
@@ -2950,7 +2858,6 @@ fn handle_http_conn_shared(mut stream: TcpStream, fab_lock: Arc<Mutex<GridFabric
         PreparedHttpResp::Standard { status, headers, body } => write_prepared_standard(&mut stream, status, &headers, &body),
     }
 }
-
 fn dispatch_conn(mut conn: TcpStream, fab_lock: &Arc<Mutex<GridFabric>>, active: &Arc<AtomicUsize>, transport: &'static str) {
     const MAX_WORKERS: usize = 32;
     let cur = active.fetch_add(1, Ordering::AcqRel);
@@ -2967,7 +2874,6 @@ fn dispatch_conn(mut conn: TcpStream, fab_lock: &Arc<Mutex<GridFabric>>, active:
         handle_http_conn_shared(conn, f, transport);
     });
 }
-
 pub fn serve_loop(listener: TcpListener, fab: GridFabric, transport: &str) {
     let tr: &'static str = match transport {
         "tls_plugin" => "tls_plugin",
@@ -2981,7 +2887,6 @@ pub fn serve_loop(listener: TcpListener, fab: GridFabric, transport: &str) {
         dispatch_conn(conn, &fab_lock, &active, tr);
     }
 }
-
 pub fn serve_with_tls_plugin(plugin_cmd: &str, port: u16, cert: &str, key: &str, cold_path: &Path) {
     let fab = match GridFabric::open_cold(cold_path) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
     let listener = match TcpListener::bind(("127.0.0.1", 0)) { Ok(l) => l, Err(e) => { eprintln!("BIND_ERR: {e}"); std::process::exit(1); } };

@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v3.6.0)
+# K12 Cellware (`k12-cellware` v3.7.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -28,14 +28,28 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v3.6.0`)
-- **Executable capsules:** **`260` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,998 B`, `0` cells near/over `12,000 B`, **`260/260` pre-compiled binary bytecode in `K12F v6`**, `700 × 2 = 1,400` tests PASS, `BD12_PURE 128/128`, `LB12_B 100/100`, `ARENA12 10/10`, `QA12 JS syntax 10/10`)
+## Measured Footprint (`v3.7.0`)
+- **Executable capsules:** **`263` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,998 B`, `0` cells near/over `12,000 B`, **`263/263` pre-compiled binary bytecode in `K12F v6`**, `703 × 2 = 1,406` tests PASS, `BD12_PURE 128/128`, `LB12_B 100/100`, `ARENA12 10/10`, `QA12 JS syntax 10/10`)
 - **Native `K12F v6` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`3,010,816 B`)** each for `TF12-v5`–`TF12-v8`
-- **Cold store (`k12_cold.k12f`, `K12F v6`):** **`2.66 MB` (`2,787,079 B`)** with LZ4 compression + frequency-sorted `uleb128` streams + **`BC12` pre-compiled binary cell bytecode** (**`256.87x`** word-lexicon dedup, **`62.13x`** source-lexicon dedup; zero runtime text parsing on native or WASM!)
-- **Browser VM (`k12_vm.wasm`):** **`~336 KB` (`344,456 B`)**, `no_std`, zero dependencies, supports `K12F v1–v6` LZ4 + `BC12` pre-compiled bytecode offline in browser `CacheStorage`
-- **Stage-0 host kernel (`src/{main,vm,host,llm,voice,raster,vt_abi,sandbox}.rs`):** **`10,987` non-test LOC**, `std`-only bare `rustc` (**`40/40` unit tests, `0` warnings**, builds natively on **Linux x86_64/ARM64, macOS ARM64, and Windows x86_64** with zero external crates)
+- **Cold store (`k12_cold.k12f`, `K12F v6`):** **`2.67 MB` (`2,799,914 B`)** with LZ4 + frequency-sorted `uleb128` + `BC12` pre-compiled binary cell bytecode (**`256.82x`** word-lexicon dedup, **`62.26x`** source-lexicon dedup)
+- **Browser VM (`k12_vm.wasm`):** **`~336 KB`**, `no_std`, zero dependencies, supports `K12F v1–v6` LZ4 + `BC12` offline
+- **Stage-0 host kernel (`src/{main,vm,host,llm,voice,raster,vt_abi,sandbox}.rs`):** **`10,946` non-test LOC**, `std`-only bare `rustc` (**`42/42` unit tests, `0` warnings**, builds natively on **Linux x86_64/ARM64, macOS ARM64, and Windows x86_64** with zero external crates)
 
-## Verified Release Metrics (`v3.6.0` — Universal `.k12` Format, `K12F v6` Binary Bytecode & `FORGE12` Zero-`.lisp` Self-Generator)
+## Verified Release Metrics (`v3.7.0` — Live AMX Prefill, Verified Native `RS12_NAT` JIT, Zero-Token LLM Proxy & `.k12` Browser Drop Portal)
+- **Native W^X Verified JIT Execution (`--jit-exec`, `src/vt_abi.rs`):**
+  - Executes `RS12_NAT`-emitted machine code directly on bare metal via W^X memory (`MAP_JIT` + `sys_icache_invalidate` on macOS ARM64, `mprotect RX` + icache flush on Linux x86_64/ARM64, Win64 ABI adapter + `VirtualProtect RX` on Windows x64).
+  - **Hard safety gates:** strictly rejects `svc`/`syscall`/`int 0x80`/`sysenter`, requires `ret` termination, and is **hard-disabled inside `--sandbox` (`jit_disabled_in_sandbox`)**.
+  - Measured on Apple Silicon ARM64: `100,000` native `mul` calls in **`105 µs` (`1.05 ns/call`, `exact_match: true`, `6×7 = 42`)**.
+- **Live Apple AMX Batched LLM Prefill (`src/llm.rs` + `src/vt_abi.rs`):**
+  - `q4_lora_matmul_batch` routes `batch >= 4` directly through cached Accelerate `cblas_sgemm` (`1,032.4 GFLOP/s`, **`50.22×`** vs scalar, exact FP32 accuracy, falls back cleanly to NEON/AVX2 under `--sandbox` or `batch < 4`).
+- **CUDA PTX Live Driver Smoke (`src/vt_abi.rs`):**
+  - `cuda_launch_ptx_smoke` loads `CU12` PTX via `cuModuleLoadData` + `cuModuleGetFunction` on NVIDIA GPUs (honestly reports `no_cuda_device` when absent).
+- **Drop-In Zero-Token LLM Proxy (`k12_pure --proxy <port> [--upstream <url>]` + `PROXY12`):**
+  - Transparent OpenAI/Anthropic proxy answering deterministic math (`NL12`/`AE12`), Rust compiles (`RS12_NAT`), binary triage (`FW12`), and verified `CL12` recall locally with **`usage.total_tokens: 0`**, forwarding only novel queries upstream (`GET /api/proxy/stats`, `POST /api/proxy/intercept`).
+- **Universal `.k12` Browser Drop-to-Run Portal (`/app/k12/`, `K12DROP`) + P2P Delta Shard Mesh (`MS12_K12`):**
+  - Offline drag-and-drop portal verifying SHA-256 via WebCrypto + pure-JS LZ4 (`CELL`/`WASM`/`DOC`/`DATA`/`IMG`/`AUD`/`VID`/`BIN`), plus browser-side legacy file → `.k12` packing.
+  - `MS12_K12` (`GET /api/mesh/k12/status`, `POST /api/mesh/k12/delta`, fail-closed `403` `POST /api/mesh/k12/announce`) plans missing `<= 12,288 B` SHA-256 shard transfers across peers.
+- **Previous `v3.6.0` Highlights (Universal `.k12` Format, `K12F v6` Binary Bytecode & `FORGE12` Zero-`.lisp` Self-Generator):**
 - **Universal `.k12` Container (`K12\0`, `--k12 pack|inspect|unpack|load|emit`):**
   - One 60-byte SHA-256 + LZ4 envelope representing **all 12 file kinds** (`CELL`, `DATA`, `DOC`, `CODE`, `WASM`, `BIN`, `IMG`, `AUD`, `VID`, `MESH`, `WEIGHT`, `BUNDLE`) mapped across the 12 spheres.
   - Verified round-trip: `k12_vm.wasm` (`344,456 B`) → `k12_vm.k12` (`192,691 B`, **`1.79×`**) → bit-exact restore; `GEN12::emit-bootstrap-bundle` → `gen12_bundle.k12` (`4,293 B → 1,518 B`, **`2.83×`**); tamper detection verified by unit test.
