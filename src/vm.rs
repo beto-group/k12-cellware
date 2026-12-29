@@ -1830,6 +1830,9 @@ impl GridFabric {
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn save_cold(&mut self, path: &Path) -> Result<(), String> {
+        if crate::sandbox::is_ephemeral() {
+            return Ok(());
+        }
         let bytes = self.pack_fabric();
         let tmp = path.with_extension("k12f.tmp");
         fs::write(&tmp, &bytes).map_err(|e| format!("write tmp: {e}"))?;
@@ -1952,6 +1955,9 @@ impl GridFabric {
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn refresh_if_stale(&mut self) -> Result<bool, String> {
+        if crate::sandbox::is_ephemeral() {
+            return Ok(false);
+        }
         let Some(path) = self.cold_path.clone() else { return Ok(false); };
         let disk_sig = file_sig(&path);
         if disk_sig.is_some() && disk_sig != self.last_sig {

@@ -30,6 +30,11 @@ jobs:
       - name: Run BD12 verify-release gate
         run: ./target/release/k12_pure --run BD12 verify-release
 
+      - name: Kernel self-sandbox gate (Landlock + seccomp-bpf)
+        run: |
+          ./target/release/k12_pure --sandbox-self-test
+          ./target/release/k12_pure --sandbox --verify-all ./k12_cold.k12f
+
       - name: Run 100-prompt offline conversational stress harness
         run: ./target/release/k12_pure --call LB12_B run-chat-eval --cold ./k12_cold.k12f
 

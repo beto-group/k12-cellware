@@ -997,6 +997,10 @@ pub fn inject_page_head(html: &str, inj: &str) -> String {
 }
 
 fn handle_page_proxy<W: Write>(pp: &BTreeMap<String, GridVal>, writer: &mut W, fab_lock: Option<&Arc<Mutex<GridFabric>>>) {
+    if crate::sandbox::is_sandboxed() {
+        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_by_sandbox\"}");
+        return;
+    }
     let get_s = |k: &str| pp.get(k).map(|v| v.as_str_owned()).unwrap_or_default();
     let get_b = |k: &str| pp.get(k).map(|v| v.as_bool()).unwrap_or(false);
     let url = get_s("url");
@@ -1658,6 +1662,17 @@ fn parse_http_request<R: Read>(reader: &mut BufReader<R>, transport: &str) -> Op
 
 fn eval_http_request(req: BTreeMap<String, GridVal>, fab: &mut GridFabric) -> PreparedHttpResp {
     let head_only = req.get("method").map(|v| v.as_str_owned() == "HEAD").unwrap_or(false);
+    let req_path = req.get("path").map(|v| v.as_str_owned()).unwrap_or_default();
+    if (req.get("method").map(|v| v.as_str_owned()).as_deref() == Some("GET") || head_only)
+        && (req_path == "/api/security/sandbox" || req_path == "/app/api/security/sandbox")
+    {
+        let body = if head_only { String::new() } else { crate::sandbox::sandbox_status_json() };
+        return PreparedHttpResp::Standard {
+            status: 200,
+            headers: "Content-Type: application/json\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n".into(),
+            body,
+        };
+    }
     let range_hdr = match req.get("headers") {
         Some(GridVal::Map(hm)) => hm.get("range").map(|v| v.as_str_owned()),
         _ => None,
@@ -2347,6 +2362,10 @@ fn write_simple_json<W: Write>(writer: &mut W, status: &str, body: &str) {
 }
 
 fn handle_stream_proxy<W: Write>(sp: &BTreeMap<String, GridVal>, writer: &mut W, mut fab: Option<&mut GridFabric>) {
+    if crate::sandbox::is_sandboxed() {
+        write_simple_json(writer, "403 Forbidden", "{\"ok\":false,\"error\":\"blocked_by_sandbox\"}");
+        return;
+    }
     let get_s = |k: &str| sp.get(k).map(|v| v.as_str_owned()).unwrap_or_default();
     let get_b = |k: &str| sp.get(k).map(|v| v.as_bool()).unwrap_or(false);
     let (mode, url) = (get_s("mode"), get_s("url"));
@@ -2585,6 +2604,9 @@ fn handle_stream_proxy<W: Write>(sp: &BTreeMap<String, GridVal>, writer: &mut W,
 }
 
 pub fn host_http_fetch_opts(raw_url: &str, post_body: Option<&str>, allow_local: bool, mut fab: Option<&mut GridFabric>) -> GridVal {
+    if crate::sandbox::is_sandboxed() {
+        return host_http_fetch_err(raw_url, "sandbox", "blocked_by_sandbox");
+    }
     let url = raw_url.trim();
     if url.is_empty() || url.len() > 2048 || url.starts_with('-') || url.contains(['\r', '\n', '\0']) {
         return host_http_fetch_err(url, "guard", "invalid_url");

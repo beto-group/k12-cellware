@@ -18,6 +18,9 @@ mod raster;
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg_attr(k12_lib, allow(dead_code))]
 mod vt_abi;
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(k12_lib, allow(dead_code))]
+mod sandbox;
 #[cfg(all(k12_lib, target_arch = "wasm32"))]
 mod wasm_abi {
     use std::cell::RefCell;
@@ -243,7 +246,7 @@ mod mobile_ffi {
     }
     #[no_mangle]
     pub extern "C" fn k12_pure_version() -> *const c_char {
-        c"k12-pure-v3.3.1-arm64".as_ptr()
+        c"k12-pure-v3.4.0-arm64".as_ptr()
     }
     #[no_mangle]
     pub extern "C" fn k12_pure_init(cold_path: *const c_char) -> i32 {
@@ -749,6 +752,42 @@ pub fn merge_runtime_fabrics(code: &mut crate::vm::GridFabric, live: &mut crate:
 }
 
 #[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+fn lock_sandbox_or_exit(enable: bool, allow_serve: bool) {
+    if !enable { return; }
+    match crate::sandbox::enter_sandbox(allow_serve) {
+        Ok(backend) => {
+            eprintln!(
+                "[k12] SANDBOX ACTIVE ({backend}, ephemeral=true, disk=off, net=off, exec=off, loopback_serve={allow_serve}, self_escalation=impossible) | Graduate (human only): restart without --sandbox"
+            );
+        }
+        Err(e) => {
+            eprintln!("SANDBOX_ERR (fail-closed): {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+fn print_promote_guide() {
+    println!(
+        "K12 Trust Ladder (human operator only — K12 cannot self-escalate):\n\
+  Tier 0 (Zero native binary / 100% browser or WASI):  k12_vm.wasm (1 host import: now_secs)\n\
+  Tier 1 (Kernel-sandboxed native, ephemeral RAM):     k12_pure --sandbox --mcp ./k12_cold.k12f\n\
+                                                       k12_pure --sandbox --serve 8092 ./k12_cold.k12f\n\
+  Tier 2 (Full permissions + fail-closed MC12 leases):\n\
+    1) Stop this sandboxed process (Ctrl+C)\n\
+    2) Set a strong lease secret:\n\
+       k12_pure --call MC12 set-lease-mode true \"<strong-secret>\" --cold ./k12_cold.k12f\n\
+    3) Restart without --sandbox:\n\
+       k12_pure --mcp ./k12_cold.k12f   (or --serve 8092 ./k12_cold.k12f)\n\
+    4) Mint scoped leases when needed:\n\
+       k12_pure --call SG12 issue-lease \"<strong-secret>\" 9 3600 --cold ./k12_cold.k12f\n\
+  Local trusted dev only (in-memory lease bypass, warns on stderr):\n\
+       k12_pure --mcp --unsafe-no-lease ./k12_cold.k12f"
+    );
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
 fn main() {
     use std::fs;
     use std::io::{BufRead, BufReader, Write};
@@ -756,9 +795,40 @@ fn main() {
     use std::path::{Path, PathBuf};
     use crate::host::{default_cold_path, handle_http_io, serve_loop, serve_with_tls_plugin};
     use crate::vm::{GridFabric, GridVal};
-    let args: Vec<String> = std::env::args().collect();
+    let raw_args: Vec<String> = std::env::args().collect();
+    let req_sandbox = raw_args.iter().skip(1).any(|a| a == "--sandbox");
+    let req_ephemeral = raw_args.iter().skip(1).any(|a| a == "--ephemeral");
+    if req_ephemeral {
+        crate::sandbox::enable_ephemeral_only();
+    }
+    let mut args: Vec<String> = Vec::with_capacity(raw_args.len());
+    if let Some(a0) = raw_args.first() { args.push(a0.clone()); }
+    for a in raw_args.iter().skip(1) {
+        if a == "--sandbox" || a == "--ephemeral" { continue; }
+        args.push(a.clone());
+    }
     let cmd = args.get(1).map(|s| s.as_str()).unwrap_or("--verify-all");
     match cmd {
+        "--sandbox-self-test" => {
+            let (ok, rep) = crate::sandbox::run_sandbox_self_test();
+            println!("{rep}");
+            if !ok { std::process::exit(1); }
+        }
+        "--promote-guide" => {
+            print_promote_guide();
+        }
+        "--try" => {
+            let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let _ = std::thread::available_parallelism();
+            lock_sandbox_or_exit(true, false);
+            let rep = fab.verify_all();
+            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.4.0\",\"grids\":{},\"passed\":{},\"failed\":{},\"sandbox\":{}}}",
+                rep.ok, rep.grids, rep.passed, rep.failed, crate::sandbox::sandbox_status_json());
+            println!();
+            print_promote_guide();
+            if !rep.ok { std::process::exit(1); }
+        }
         "--seed" => {
             let (Some(dir), Some(out)) = (args.get(2), args.get(3)) else {
                 eprintln!("Usage: k12_pure --seed <blueprints_dir> <out_cold_file>");
@@ -834,12 +904,14 @@ fn main() {
         "--verify-all" => {
             let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
             let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let _ = std::thread::available_parallelism();
+            lock_sandbox_or_exit(req_sandbox, false);
             let rep = fab.verify_all();
             let packed = fab.pack_fabric();
             let mut rel = match GridFabric::load_fabric(&packed) { Ok(r) => r, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
             let rep2 = rel.verify_all();
             let ok = rep.ok && rep2.ok;
-            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.3.1\",\"k12f_ver\":5,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
+            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.4.0\",\"k12f_ver\":5,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
                 ok, rep.grids, fab.blobs.len(), rep.passed, rep.failed, rep2.passed, rep2.failed, rep.raw_total_bytes, rep.max_capsule_bytes, packed.len(), fab.lexicon.stats_val().to_json(), fab.word_lexicon.stats_val().to_json());
             if !ok { eprintln!("FAILURES: {:?} {:?}", rep.failures, rep2.failures); std::process::exit(1); }
         }
@@ -904,6 +976,7 @@ fn main() {
             if parts.is_empty() { eprintln!("Usage: k12_pure --chat <prompt> [--plain] [--cold <file>]"); std::process::exit(2); }
             let prompt = parts.join(" ");
             let mut fab = match GridFabric::open_cold(&cold) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            lock_sandbox_or_exit(req_sandbox, false);
             match fab.call_grid("NM12", "chat", &[GridVal::Str(prompt)]) {
                 Ok(v) => {
                     if plain {
@@ -925,6 +998,7 @@ fn main() {
             }
             if pos_args.len() < 2 { eprintln!("Usage: k12_pure --call <GRID> <FN> [args...] [--cold <file>]"); std::process::exit(2); }
             let mut fab = match GridFabric::open_cold(&cold) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            lock_sandbox_or_exit(req_sandbox, false);
             let call_args: Vec<GridVal> = pos_args[2..].iter().map(|s| parse_cli_arg(s)).collect();
             match fab.call_grid(&pos_args[0], &pos_args[1], &call_args) {
                 Ok(v) => println!("{}", v.to_json()),
@@ -1177,6 +1251,8 @@ fn main() {
         "--batch" => {
             let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
             let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let _ = std::thread::available_parallelism();
+            lock_sandbox_or_exit(req_sandbox, false);
             let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
             let mut out = stdout.lock();
             for line_res in stdin.lock().lines() {
@@ -1220,6 +1296,7 @@ fn main() {
                 }
                 eprintln!("[k12] WARNING: --unsafe-no-lease active (capability leases disabled in memory)");
             }
+            lock_sandbox_or_exit(req_sandbox, false);
             let stdin = std::io::stdin();
             let mut stdout = std::io::stdout();
             for line_res in stdin.lock().lines() {
@@ -1255,6 +1332,7 @@ fn main() {
                 eprintln!("[k12] WARNING: --unsafe-no-lease active (capability leases disabled in memory)");
             }
             let listener = match TcpListener::bind(("127.0.0.1", port)) { Ok(l) => l, Err(e) => { eprintln!("BIND_ERR: {e}"); std::process::exit(1); } };
+            lock_sandbox_or_exit(req_sandbox, true);
             serve_loop(listener, fab, "plain_local");
         }
         "--serve-http-stdio" => {
@@ -1347,7 +1425,7 @@ fn main() {
             }
         }
         _ => {
-            eprintln!("Usage: k12_pure [--seed <dir> <cold> | --merge-runtime <code_cold> <live_cold> <out_cold> | --pack-public <in> <out> | --emit-files <G> <F> <dir> | --source <G> [cold] | --run <G> <F> [args...] | --verify-all [cold] | --chat <p> | --call <G> <F> [args...] | --define <G> <SP> <SRC> | --define-file <G> <SP> <FILE> | --research <url_or_query> [cold] | --llm-worker [--model-dir <d>] [--idle <s>] | --llm-gen <p> [--max-tokens <n>] [--model-dir <d>] | --mesh-worker <url> <peer> [once|loop] [--interval <s>] | --voice-clone <JSON|-> | --voice-stt <wav> | --mcp [--unsafe-no-lease] [cold] | --serve [--unsafe-no-lease] <port> [cold] | --serve-http-stdio [cold] | --serve-tls-plugin <cmd> <port> <cert> <key> [cold] | --serve-tls <port> <cert> <key> [cold]]");
+            eprintln!("Usage: k12_pure [--sandbox] [--ephemeral] [--try [cold] | --sandbox-self-test | --promote-guide | --seed <dir> <cold> | --merge-runtime <code_cold> <live_cold> <out_cold> | --pack-public <in> <out> | --emit-files <G> <F> <dir> | --source <G> [cold] | --run <G> <F> [args...] | --verify-all [cold] | --chat <p> | --call <G> <F> [args...] | --define <G> <SP> <SRC> | --define-file <G> <SP> <FILE> | --research <url_or_query> [cold] | --llm-worker [--model-dir <d>] [--idle <s>] | --llm-gen <p> [--max-tokens <n>] [--model-dir <d>] | --mesh-worker <url> <peer> [once|loop] [--interval <s>] | --voice-clone <JSON|-> | --voice-stt <wav> | --mcp [--unsafe-no-lease] [cold] | --serve [--unsafe-no-lease] <port> [cold] | --serve-http-stdio [cold] | --serve-tls-plugin <cmd> <port> <cert> <key> [cold] | --serve-tls <port> <cert> <key> [cold]]");
             std::process::exit(2);
         }
     }
@@ -2366,5 +2444,11 @@ mod tests {
         let r = host_http_fetch_opts(&format!("http://127.0.0.1:{port}/bounce"), None, true, None).to_json();
         let _ = t.join();
         assert!(r.contains("\"ok\":false") && r.contains("blocked_ssrf_host"), "redirect SSRF not blocked: {r}");
+    }
+
+    #[test]
+    fn sandbox_status_reports_no_self_escalation() {
+        let s = crate::sandbox::sandbox_status_json();
+        assert!(s.contains("\"ok\":true") && s.contains("\"self_escalation_possible\":false"), "bad sandbox status: {s}");
     }
 }

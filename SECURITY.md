@@ -1,18 +1,50 @@
-# Security Policy (`K12 Cellware v3.3.1+`)
+# Security Policy (`K12 Cellware v3.4.0+`)
 
-K12 Cellware follows a **fail-closed by default** security model for every public release (`k12_cold.k12f`) and Stage-0 binary (`src/*.rs`).
+K12 Cellware follows a **kernel-sandboxable, fail-closed by default** security model. You do **not** need Docker or a multi-GB VM to evaluate K12 safely on your machine.
+
+## 3-Tier Trust Ladder (Human Operator Only — No Self-Escalation)
+
+| Tier | Command | Boundary |
+|---|---|---|
+| **Tier 0 — Zero Native Binary** | Browser / Node running `k12_vm.wasm` (`325 KB`) | Wasm sandbox with **1 host import** (`k12_host_now_secs`): zero disk, zero network, zero syscalls. |
+| **Tier 1 — Built-In Kernel `--sandbox` (Recommended First Run)** | `k12_pure --try ./k12_cold.k12f`<br>`k12_pure --sandbox --mcp ./k12_cold.k12f`<br>`k12_pure --sandbox --serve 8092 ./k12_cold.k12f` | One-way OS kernel lockdown **after** loading `k12_cold.k12f` into RAM: **macOS Seatbelt** (`sandbox_init`) or **Linux Landlock LSM + seccomp-bpf** + `RLIMIT_CORE=0`/`RLIMIT_NOFILE<=256`. Zero FS read/write, zero `execve`, zero outbound sockets, ephemeral RAM-only state. |
+| **Tier 2 — Full Permissions (Fail-Closed Leases)** | Restart without `--sandbox` after setting `MC12` secret | Host-mediated I/O gated by `MC12` capability leases, per-hop SSRF/anti-rebinding checks, and `SG12_NOCA` exact-call approvals. |
+
+### Why K12 Cannot Escape or Self-Escalate Out of `--sandbox`
+- `src/sandbox.rs` uses **one-way atomic latches** — there is no RPC, opcode, MCP tool, or CLI flag that disables an active sandbox.
+- On **macOS**, `sandbox_init` installs an irreversible Seatbelt `(deny default)` profile (only self-info/self-signal/sysctl/mach-lookup, plus optional `localhost:*` inbound bind for `--serve`).
+- On **Linux**, `prctl(PR_SET_NO_NEW_PRIVS)` + Landlock ABI v1 (zero path rules) + `seccomp-bpf` (`execve`, `execveat`, `socket`, `connect`, `ptrace`, `mount`, `chroot`, `bpf` return `EPERM`) irreversibly confine the process.
+- Verify actively on any machine:
+  ```bash
+  ./k12_pure --sandbox-self-test
+  # -> {"ok":true,"backend":"macos-seatbelt"|"linux-landlock+seccomp","fs_read_blocked":true,"fs_write_blocked":true,"exec_blocked":true,"net_blocked":true,"compute_threads_ok":true,"ephemeral":true,"self_escalation_possible":false}
+  ```
+- Live servers expose kernel-truth status (intercepted in Stage-0 Rust before any grid runs) at `GET /api/security/sandbox`.
+
+### Human-Only Graduation from Sandbox → Full Permissions
+1. Stop the sandboxed process (`Ctrl+C`).
+2. Configure a strong capability-lease secret:
+   ```bash
+   ./k12_pure --call MC12 set-lease-mode true "<your-strong-secret>" --cold ./k12_cold.k12f
+   ```
+3. Restart **without** `--sandbox`:
+   ```bash
+   ./k12_pure --mcp ./k12_cold.k12f          # or --serve 8092 ./k12_cold.k12f
+   ```
+4. Mint scoped leases when authorized mutations are needed:
+   ```bash
+   ./k12_pure --call SG12 issue-lease "<your-strong-secret>" 9 3600 --cold ./k12_cold.k12f
+   ```
+Print this checklist anytime with `./k12_pure --promote-guide`.
+
+---
 
 ## Capability Leases (Fail-Closed by Default)
 
 - **`MC12.require_lease` defaults to `true`** in both newly compiled grids and `--pack-public` sanitized cold stores.
 - **No hardcoded fallback secret:** if `MC12.lease_secret` is unset or empty, every mutating action fails closed with `{"ok":false,"error":"lease_secret_unconfigured"}`.
-- **Minting and verifying leases (`SG12`):**
-  ```bash
-  ./target/release/k12_pure --call MC12 set-lease-mode true "<your-strong-secret>" --cold ./k12_cold.k12f
-  ./target/release/k12_pure --call SG12 issue-lease "<your-strong-secret>" 9 3600 --cold ./k12_cold.k12f
-  ```
 - **Local trusted development override (explicit opt-in only):**
-  Pass `--unsafe-no-lease` (or set `K12_UNSAFE_NO_LEASE=1`) with `--mcp` or `--serve`. This disables `MC12.require_lease` **in memory only** (never written to disk) and prints a warning to `stderr`.
+  Pass `--unsafe-no-lease` (or set `K12_UNSAFE_NO_LEASE=1`) with `--mcp` or `--serve` (e.g., `--sandbox --mcp --unsafe-no-lease ./k12_cold.k12f` to safely test mutations purely in RAM). This disables `MC12.require_lease` **in memory only** (never written to disk) and prints a warning to `stderr`.
 
 ## Gated Mutation Surfaces
 
@@ -37,13 +69,6 @@ Lease-gated when `MC12.require_lease` is `true`:
 - **Sandboxed page proxy:** `handle_page_proxy` sets `Content-Security-Policy: sandbox allow-scripts allow-forms;`.
 - **Bounded HTTP ingress & backpressure:** `8 KB` max header line, `64 KB` max total headers, and `503 Service Unavailable` (`Retry-After: 2`) when all 32 worker threads are busy.
 - **Media decoding (`src/voice.rs`):** `ffmpeg` runs with `-protocol_whitelist http,https,tcp,tls,crypto` before `-i` and ZIP central-directory entries are bounds-checked before slicing.
-
-## Recommended Isolated Evaluation (e.g., vs Hermes / Local Qwen)
-
-1. Run inside an unprivileged container or temp directory with only `k12_pure` and `k12_cold.k12f`.
-2. Verify determinism and integrity: `./k12_pure --verify-all ./k12_cold.k12f`
-3. Attach read-only MCP (fail-closed by default): `./k12_pure --mcp ./k12_cold.k12f`
-4. Keep `--unsafe-no-lease` strictly off any network-exposed interface.
 
 ## Reporting a Vulnerability
 
