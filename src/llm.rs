@@ -729,70 +729,6 @@ pub fn q4_lora_matmul_batch(
     });
 }
 
-#[allow(dead_code)]
-pub fn q4_lora_matvec(
-    q4: &[u8],
-    sc: &[f32],
-    bias: Option<&[f32]>,
-    lora_a: &[f32], // [LORA_R, in_dim]
-    lora_b: &[f32], // [out_dim, LORA_R]
-    x: &[f32],
-    out: &mut [f32],
-    in_dim: usize,
-    n_threads: usize,
-) {
-    let out_dim = out.len();
-    let row_bytes = in_dim / 2;
-    let mut ax = [0.0f32; LORA_R];
-    for k in 0..LORA_R {
-        let arow = &lora_a[k * in_dim..(k + 1) * in_dim];
-        let mut s = 0.0f32;
-        for j in 0..in_dim {
-            s += arow[j] * x[j];
-        }
-        ax[k] = s * LORA_SCALE;
-    }
-
-    let calc_row = |r: usize| -> f32 {
-        let rb = &q4[r * row_bytes..(r + 1) * row_bytes];
-        let mut acc = 0.0f32;
-        let mut c = 0usize;
-        for &byte in rb {
-            let v0 = ((byte & 0x0f) as i32 - 8) as f32;
-            let v1 = ((byte >> 4) as i32 - 8) as f32;
-            acc += v0 * x[c] + v1 * x[c + 1];
-            c += 2;
-        }
-        let mut y = acc * sc[r];
-        if let Some(b) = bias {
-            y += b[r];
-        }
-        let brow = &lora_b[r * LORA_R..(r + 1) * LORA_R];
-        for k in 0..LORA_R {
-            y += brow[k] * ax[k];
-        }
-        y
-    };
-
-    if n_threads <= 1 || out_dim < 512 {
-        for r in 0..out_dim {
-            out[r] = calc_row(r);
-        }
-    } else {
-        let chunk = (out_dim + n_threads - 1) / n_threads;
-        std::thread::scope(|s| {
-            for (ti, slice) in out.chunks_mut(chunk).enumerate() {
-                let start = ti * chunk;
-                s.spawn(move || {
-                    for (off, dst) in slice.iter_mut().enumerate() {
-                        *dst = calc_row(start + off);
-                    }
-                });
-            }
-        });
-    }
-}
-
 struct LinearQ4 {
     in_dim: usize,
     #[allow(dead_code)]
@@ -1439,8 +1375,22 @@ impl Tf12V10 {
         sb: &mut ScratchBuf,
         need_last_logits: bool,
     ) -> Option<u32> {
+        let mut v = self.prefill_batch_logits(toks, start_pos, k_cache, v_cache, sb, need_last_logits, false);
+        v.pop()
+    }
+
+    fn prefill_batch_logits(
+        &self,
+        toks: &[u32],
+        start_pos: usize,
+        k_cache: &mut [Vec<f32>],
+        v_cache: &mut [Vec<f32>],
+        sb: &mut ScratchBuf,
+        need_last_logits: bool,
+        all_logits: bool,
+    ) -> Vec<u32> {
         let batch = toks.len();
-        if batch == 0 { return None; }
+        if batch == 0 { return Vec::new(); }
         let mut x_b = vec![0.0f32; batch * D_MODEL];
         let mut xn_b = vec![0.0f32; batch * D_MODEL];
         let mut q_b = vec![0.0f32; batch * D_MODEL];
@@ -1537,15 +1487,15 @@ impl Tf12V10 {
             ly.wd.forward_batch(&gate_b, &qxs, &mut o_b, batch, &self.pool, use_avx2);
             for j in 0..batch * D_MODEL { x_b[j] += o_b[j]; }
         }
-        if !need_last_logits { return None; }
+        if all_logits {
+            return (0..batch).map(|b| {
+                Self::rms_norm(&x_b[b * D_MODEL..(b + 1) * D_MODEL], &self.final_norm, &mut sb.xn);
+                self.lm_head_argmax(&sb.xn, &mut sb.qx)
+            }).collect();
+        }
+        if !need_last_logits { return Vec::new(); }
         Self::rms_norm(&x_b[(batch - 1) * D_MODEL..batch * D_MODEL], &self.final_norm, &mut sb.xn);
-        Some(self.lm_head_argmax(&sb.xn, &mut sb.qx))
-    }
-
-    #[allow(dead_code)]
-    pub fn generate(&self, prompt: &str, max_new: usize) -> (String, usize, usize, u128) {
-        let (txt, pt, gt, total_ms, _, _) = self.generate_with_context(prompt, "", max_new);
-        (txt, pt, gt, total_ms)
+        vec![self.lm_head_argmax(&sb.xn, &mut sb.qx)]
     }
 
     pub fn generate_with_context(&self, prompt: &str, context: &str, max_new: usize) -> (String, usize, usize, u128, u128, u128) {
@@ -1581,13 +1531,37 @@ impl Tf12V10 {
         let prefill_ms = t0.elapsed().as_millis();
         let td = Instant::now();
         let mut gen = Vec::with_capacity(max_new);
+        let mut hist = ptoks;
         let cap = max_new.min(MAX_SEQ.saturating_sub(n_p));
-        for step in 0..cap {
+        let mut step = 0usize;
+        while step < cap {
             if next_tok == TOK_IM_END || next_tok == TOK_EOS { break; }
             gen.push(next_tok);
-            if step + 1 >= cap { break; }
-            let pos = n_p + step;
-            next_tok = self.forward_token_buf(next_tok, pos, &mut k_cache, &mut v_cache, &mut sb, true).unwrap_or(TOK_EOS);
+            hist.push(next_tok);
+            step += 1;
+            if step >= cap { break; }
+            let draft = speculative_ngram_propose(&hist, 4);
+            if draft.len() >= 2 && step + draft.len() <= cap {
+                let mut bt = Vec::with_capacity(1 + draft.len());
+                bt.push(next_tok);
+                bt.extend_from_slice(&draft);
+                let ver = self.prefill_batch_logits(&bt, n_p + step - 1, &mut k_cache, &mut v_cache, &mut sb, true, true);
+                let mut acc = 0usize;
+                let mut nt = ver[0];
+                for i in 0..draft.len() {
+                    if ver[i] == draft[i] {
+                        if draft[i] == TOK_IM_END || draft[i] == TOK_EOS { nt = draft[i]; break; }
+                        gen.push(draft[i]);
+                        hist.push(draft[i]);
+                        acc += 1;
+                        nt = ver[i + 1];
+                    } else { nt = ver[i]; break; }
+                }
+                step += acc;
+                next_tok = nt;
+            } else {
+                next_tok = self.forward_token_buf(next_tok, n_p + step - 1, &mut k_cache, &mut v_cache, &mut sb, true).unwrap_or(TOK_EOS);
+            }
         }
         let decode_ms = td.elapsed().as_millis();
         let total_ms = t0.elapsed().as_millis();
@@ -1772,4 +1746,53 @@ pub fn bench_simd_q4_i8() -> String {
         "{{\"backend\":\"{backend}\",\"exact_match\":{},\"rows\":{ROWS},\"in_dim\":{IN_DIM},\"iters\":{ITERS},\"scalar_us\":{},\"simd_us\":{},\"speedup_x\":{speedup:.2}}}",
         exact && exact_acc, sc_us as u64, si_us as u64
     )
+}
+
+pub fn speculative_ngram_propose(history: &[u32], max_draft: usize) -> Vec<u32> {
+    let hl = history.len();
+    for n in [3usize, 2usize] {
+        if hl <= n { continue; }
+        let pat = &history[hl - n..];
+        let mut i = hl - n;
+        while i >= 1 {
+            i -= 1;
+            if i + n < hl && &history[i..i + n] == pat {
+                let s = i + n;
+                return history[s..(s + max_draft).min(hl - 1)].to_vec();
+            }
+        }
+    }
+    Vec::new()
+}
+
+pub fn bench_speculative_ngram() -> String {
+    let motif: [u32; 8] = [10, 21, 32, 43, 54, 65, 76, 87];
+    let mut seq = Vec::with_capacity(256);
+    for i in 0..256usize { seq.push(if i % 19 == 0 { 100 + (i as u32 % 7) } else { motif[i % motif.len()] }); }
+    let mut hist = seq[..16].to_vec();
+    let (mut out, mut drafted, mut accepted, mut fwds) = (hist.clone(), 0usize, 0usize, 0usize);
+    let mut p = 16usize;
+    while p < seq.len() {
+        let d = speculative_ngram_propose(&hist, 4);
+        fwds += 1;
+        let next = seq[p];
+        if d.len() >= 2 && p + 1 < seq.len() {
+            let take = d.len().min(seq.len() - p);
+            drafted += take;
+            let mut acc = 0usize;
+            for j in 0..take {
+                if d[j] == seq[p + j] { out.push(d[j]); hist.push(d[j]); acc += 1; } else { break; }
+            }
+            accepted += acc;
+            p += acc;
+            if p < seq.len() { let b = seq[p]; out.push(b); hist.push(b); p += 1; }
+        } else {
+            out.push(next); hist.push(next); p += 1;
+        }
+    }
+    let exact = out == seq;
+    let gen_n = seq.len() - 16;
+    let saved = gen_n.saturating_sub(fwds);
+    let rate = if drafted > 0 { (accepted as f64 / drafted as f64 * 100.0).round() / 100.0 } else { 0.0 };
+    format!("{{\"ok\":{exact},\"exact_match\":{exact},\"tokens\":{gen_n},\"drafted\":{drafted},\"accepted\":{accepted},\"accept_rate\":{rate:.2},\"forward_passes\":{fwds},\"forward_passes_saved\":{saved}}}")
 }

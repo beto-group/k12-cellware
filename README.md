@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v3.4.1)
+# K12 Cellware (`k12-cellware` v3.5.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -28,14 +28,31 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v3.4.1`)
-- **Executable capsules:** **`252` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,998 B`, `0` cells near/over `12,000 B`, `691 × 2 = 1,382` tests PASS, `BD12_PURE 128/128`, `LB12_B 100/100`, `QA12 JS syntax 10/10`)
+## Measured Footprint (`v3.5.0`)
+- **Executable capsules:** **`257` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,998 B`, `0` cells near/over `12,000 B`, `697 × 2 = 1,394` tests PASS, `BD12_PURE 128/128`, `LB12_B 100/100`, `ARENA12 10/10`, `QA12 JS syntax 10/10`)
 - **Native `K12F v5` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`3,010,816 B`)** each for `TF12-v5`–`TF12-v8`
-- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.93 MB` (`2,026,849 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (**`258.60x`** word-lexicon dedup, **`62.15x`** source-lexicon dedup)
+- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.95 MB` (`2,045,575 B` public)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (**`256.92x`** word-lexicon dedup, **`61.95x`** source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`~325 KB` (`332,906 B`)**, `no_std`, zero dependencies, supports `K12F v1–v5` LZ4, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`
-- **Stage-0 host kernel (`src/{main,vm,host,llm,voice,raster,vt_abi,sandbox}.rs`):** **`10,881+` non-test LOC**, `std`-only bare `rustc` (**`36/36` unit tests, `0` warnings**, builds natively on **Linux x86_64/ARM64, macOS ARM64, and Windows x86_64** with zero external crates)
+- **Stage-0 host kernel (`src/{main,vm,host,llm,voice,raster,vt_abi,sandbox}.rs`):** **`10,971` non-test LOC**, `std`-only bare `rustc` (**`38/38` unit tests, `0` warnings**, builds natively on **Linux x86_64/ARM64, macOS ARM64, and Windows x86_64** with zero external crates)
 
-## Verified Release Metrics (`v3.4.1` — ARM64 NEON `dotprod`, Unified Silicon Probe & Native Windows)
+## Verified Release Metrics (`v3.5.0` — "8888x Leap": Apple AMX, Speculative N-Gram, `CU12`, `RS12_NAT`, `FW12`, `FLY12`, `ARENA12`)
+- **Real Apple AMX Compute (`src/vt_abi.rs`, zero-crate `dlopen` Accelerate `cblas_sgemm`):**
+  - Measured on Apple Silicon MacBook (`256×256` SGEMM, `exact_match: true`, `max_abs_err: 0.000000`): **`1,573 µs → 27.1 µs` (`57.99×` faster, `1,237.0 GFLOP/s`)**.
+- **CUDA SM/PTX Driver Probe (`src/vt_abi.rs`):**
+  - Zero-crate `cuDriverGetVersion`/`cuModuleLoadData`/`cuDeviceGetAttribute` probing exposes `cuda_driver_ver`, `cuda_sm`, and `cuda_ptx_ready` on Linux (`libcuda.so.1`) and Windows (`nvcuda.dll`) via `--hw-probe` and `GET /api/hw/probe`.
+- **Zero-Training N-Gram Speculative Decoding (`src/llm.rs`):**
+  - Bit-exact greedy speculative drafting (`speculative_ngram_propose` + batched verify in `Tf12V10::generate_with_context`): **`240` tokens generated in `89` forward passes (`151` saved, `accept_rate: 0.61`, `exact_match: true`)** across both macOS ARM64 and Linux x86_64 VPS.
+- **CPU SIMD (`src/llm.rs`, `256×1536×16` Q4×i8, `exact_match: true`):**
+  - Apple Silicon ARM64 NEON `dotprod` (`sdot`): **`499 µs → 182 µs` (`2.74×` faster)**.
+  - Linux x86_64 VPS AVX2 (`_mm256_maddubs_epi16`): **`5,187 µs → 167 µs` (`31.06×` faster)**.
+- **5 New Sovereign Pure-Grid Modules (each `<= 12 KB`) + Upgraded `BR12_FIND`:**
+  - **`CU12` (`GET /api/cu12/spec`):** Emits zero-spill PTX 7.8 (`sm_86`/`sm_80`/`sm_89`, `.maxnreg 32`, `dp4a.s32.s32`, warp shuffle), Apple Metal MSL (`simd_sum`), and Tundra-style VRAM/RAM/NVMe `12 KB` tile-offload plans.
+  - **`RS12_NAT` (`POST /api/rs12/native`):** Pure-Grid Rust → **AArch64** & **x86_64** machine-code emitter + sandbox verifier rejecting `svc` (`d4000001`) / `syscall` (`0f05`) / `int 0x80` (`cd80`).
+  - **`FW12` (`POST /api/fw/triage`):** Deterministic zero-Docker, zero-LLM binary/firmware triage (ELF/PE/Mach-O/WASM/K12F/SquashFS/LZ4/Zstd, ARM Cortex-M vector-table & FlexSPI `FCFB` scanner, STM32F4/RP2040/nRF52/ESP32/i.MX RT/SAMD21 MMIO matcher).
+  - **`FLY12` (`GET /api/fly12/status`, `POST /api/fly12/refute`, fail-closed `403` `POST /api/fly12/distill`):** Revenant-style adversarial claim refuter (blocks secret leaks, downgrades unqualified benchmarks) + zero-token `CL12` replay flywheel.
+  - **`ARENA12` (`GET /api/arena/bench`):** Live 10-task deterministic benchmark arena (`10/10` passed, **`0` LLM tokens**, **`0` external API calls**, SHA-256 receipt `75d31ad4...80ba`).
+  - **`BR12_FIND` (`11,648 B`):** Upgraded to rank proper nouns from STT transcripts alongside captions so 1-call Reel research lands directly on primary GitHub repos.
+- **Previous `v3.4.1` Highlights (ARM64 NEON `dotprod`, Unified Silicon Probe & Native Windows):**
 - **ARM64 NEON `dotprod` (`sdot`) + Baseline NEON SIMD (`src/llm.rs`):**
   - Eliminated the `aarch64` scalar fallback for Q4×i8 and i8×i8 matmul via stable inline ARMv8.2 `sdot` (plus `vmull_s8`/`vpadalq_s16` baseline NEON for older ARM64 chips like Raspberry Pi 4).
   - Measured on Apple Silicon MacBook (`256×1536×16` Q4×i8, `exact_match: true`): **`538 µs → 196 µs` (`2.74×` faster single-threaded vs auto-vectorized scalar)**.

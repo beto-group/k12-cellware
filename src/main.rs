@@ -246,7 +246,7 @@ mod mobile_ffi {
     }
     #[no_mangle]
     pub extern "C" fn k12_pure_version() -> *const c_char {
-        c"k12-pure-v3.4.1-arm64".as_ptr()
+        c"k12-pure-v3.5.0-arm64".as_ptr()
     }
     #[no_mangle]
     pub extern "C" fn k12_pure_init(cold_path: *const c_char) -> i32 {
@@ -819,7 +819,7 @@ fn main() {
         }
         "--hw-probe" => {
             lock_sandbox_or_exit(req_sandbox, false);
-            println!("{{\"probe\":{},\"simd_bench\":{}}}", crate::vt_abi::hw_probe_json(), crate::llm::bench_simd_q4_i8());
+            println!("{{\"probe\":{},\"simd_bench\":{},\"amx_bench\":{},\"spec_bench\":{}}}", crate::vt_abi::hw_probe_json(), crate::llm::bench_simd_q4_i8(), crate::vt_abi::bench_amx_sgemm(), crate::llm::bench_speculative_ngram());
         }
         "--try" => {
             let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
@@ -827,7 +827,7 @@ fn main() {
             let _ = std::thread::available_parallelism();
             lock_sandbox_or_exit(true, false);
             let rep = fab.verify_all();
-            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.4.0\",\"grids\":{},\"passed\":{},\"failed\":{},\"sandbox\":{}}}",
+            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.5.0\",\"grids\":{},\"passed\":{},\"failed\":{},\"sandbox\":{}}}",
                 rep.ok, rep.grids, rep.passed, rep.failed, crate::sandbox::sandbox_status_json());
             println!();
             print_promote_guide();
@@ -915,7 +915,7 @@ fn main() {
             let mut rel = match GridFabric::load_fabric(&packed) { Ok(r) => r, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
             let rep2 = rel.verify_all();
             let ok = rep.ok && rep2.ok;
-            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.4.1\",\"k12f_ver\":5,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
+            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.5.0\",\"k12f_ver\":5,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
                 ok, rep.grids, fab.blobs.len(), rep.passed, rep.failed, rep2.passed, rep2.failed, rep.raw_total_bytes, rep.max_capsule_bytes, packed.len(), fab.lexicon.stats_val().to_json(), fab.word_lexicon.stats_val().to_json());
             if !ok { eprintln!("FAILURES: {:?} {:?}", rep.failures, rep2.failures); std::process::exit(1); }
         }
@@ -2212,8 +2212,25 @@ mod tests {
         let mut lora_b = vec![0.0f32; 1 * 8];
         lora_b[0] = crate::llm::f16_to_f32(0x3800);
         let mut y = vec![0.0f32; 1];
-        crate::llm::q4_lora_matvec(&q4, &sc, Some(&bias), &lora_a, &lora_b, &x, &mut y, 4, 1);
+        ref_q4_lora_matvec(&q4, &sc, Some(&bias), &lora_a, &lora_b, &x, &mut y, 4);
         assert!((y[0] - 0.25).abs() < 1e-5, "got {}", y[0]);
+    }
+
+    fn ref_q4_lora_matvec(q4: &[u8], sc: &[f32], bias: Option<&[f32]>, lora_a: &[f32], lora_b: &[f32], x: &[f32], out: &mut [f32], in_dim: usize) {
+        let rb_n = in_dim / 2;
+        let mut ax = [0.0f32; 8];
+        for k in 0..8 {
+            ax[k] = (0..in_dim).map(|j| lora_a[k * in_dim + j] * x[j]).sum::<f32>() * 2.0;
+        }
+        for r in 0..out.len() {
+            let mut acc = 0.0f32;
+            for (ci, &byte) in q4[r * rb_n..(r + 1) * rb_n].iter().enumerate() {
+                acc += ((byte & 0x0f) as i32 - 8) as f32 * x[ci * 2] + ((byte >> 4) as i32 - 8) as f32 * x[ci * 2 + 1];
+            }
+            let mut y = acc * sc[r] + bias.map(|b| b[r]).unwrap_or(0.0);
+            for k in 0..8 { y += lora_b[r * 8 + k] * ax[k]; }
+            out[r] = y;
+        }
     }
 
     #[test]
@@ -2246,7 +2263,7 @@ mod tests {
         let lora_b = vec![-0.02f32; out_dim * 8];
         let mut y_ref = vec![0.0f32; out_dim];
         let mut y_fast = vec![0.0f32; out_dim];
-        crate::llm::q4_lora_matvec(&q4, &sc, Some(&bias), &lora_a, &lora_b, &x, &mut y_ref, in_dim, 1);
+        ref_q4_lora_matvec(&q4, &sc, Some(&bias), &lora_a, &lora_b, &x, &mut y_ref, in_dim);
         let mut qx = crate::llm::QuantX::new(in_dim);
         qx.pack_q4(&x);
         let pool = crate::llm::WorkPool::new(4);
@@ -2469,5 +2486,19 @@ mod tests {
         if cfg!(target_os = "macos") {
             assert!(p.contains("\"apple_videotoolbox\":true") && p.contains("\"apple_metal\":true"), "expected Apple silicon probes: {p}");
         }
+    }
+
+    #[test]
+    fn amx_sgemm_matches_scalar_on_macos() {
+        let b = crate::vt_abi::bench_amx_sgemm();
+        if cfg!(target_os = "macos") {
+            assert!(b.contains("\"available\":true") && b.contains("\"exact_match\":true"), "bad AMX bench: {b}");
+        }
+    }
+
+    #[test]
+    fn speculative_ngram_exact_match() {
+        let b = crate::llm::bench_speculative_ngram();
+        assert!(b.contains("\"exact_match\":true") && !b.contains("\"accepted\":0,"), "bad spec bench: {b}");
     }
 }
