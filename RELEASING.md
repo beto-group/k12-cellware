@@ -1,9 +1,9 @@
-# Releasing `K12 Cellware` (`k12-cellware v3.4.0`)
+# Releasing `K12 Cellware` (`k12-cellware v3.4.1`)
 
 `K12 Cellware` is a standalone **Pure-Grid** neuro-symbolic runtime inside one `K12F v5` cold store (`k12_cold.k12f`, **`252` executable `<= 12,000 B` grids**) plus a zero-dependency Stage-0 `rustc` bootstrap (`src/{main,vm,host,llm,voice,raster,vt_abi,sandbox}.rs`).
 
 **Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python, and zero committed mobile source files.**  
-*Releases (`v0.7.x`) ship CLI, MCP, Paper v2.0, and WASM sandbox only — no Android APK or iOS IPA artifacts.*
+*Releases (`v3.4.1+`) ship native binaries for `linux-x86_64`, `linux-arm64`, `macos-arm64`, and `windows-x86_64.exe`, plus `k12_cold.k12f`, `k12_vm.wasm`, MCP server, and Paper.*
 
 ## Bootstrap Stage-0 (Bare `rustc`, Zero Cargo)
 ```bash

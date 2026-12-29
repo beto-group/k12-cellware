@@ -34,6 +34,7 @@ jobs:
         run: |
           ./target/release/k12_pure --sandbox-self-test
           ./target/release/k12_pure --sandbox --verify-all ./k12_cold.k12f
+          ./target/release/k12_pure --hw-probe
 
       - name: Run 100-prompt offline conversational stress harness
         run: ./target/release/k12_pure --call LB12_B run-chat-eval --cold ./k12_cold.k12f
@@ -71,3 +72,24 @@ jobs:
           ! grep -aqE "BEGIN.*PRIVATE KEY|AKIA[0-9A-Z]{16}|ghp_[a-zA-Z0-9]{20}" k12_cold.k12f || { echo "SECRET_LEAK_COLD" >&2; exit 1; }
           grep -q "PolyForm Noncommercial" LICENSE.md
           echo "PASS Zero-secret & legal-surface gate"
+
+  verify-windows:
+    timeout-minutes: 20
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build native k12_pure.exe (bare rustc, zero Cargo)
+        shell: pwsh
+        run: |
+          rustc --version
+          New-Item -ItemType Directory -Force -Path target\release | Out-Null
+          rustc --edition 2021 --check-cfg 'cfg(k12_lib)' --check-cfg 'cfg(test)' `
+            -C opt-level=3 -C lto=thin -C strip=symbols src\main.rs -o target\release\k12_pure.exe
+
+      - name: Verify cold store, silicon probe, and Job Object sandbox
+        shell: pwsh
+        run: |
+          .\target\release\k12_pure.exe --verify-all .\k12_cold.k12f
+          .\target\release\k12_pure.exe --hw-probe
+          .\target\release\k12_pure.exe --sandbox-self-test

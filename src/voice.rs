@@ -21,12 +21,27 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::vm::{b64_encode, json_parse, GridFabric, GridVal};
 
-extern "C" {
-    fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+#[cfg(unix)]
+unsafe fn dyn_open(p: *const c_char) -> *mut c_void {
+    extern "C" { fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void; }
+    dlopen(p, 2)
+}
+#[cfg(unix)]
+unsafe fn dyn_sym(h: *mut c_void, s: *const c_char) -> *mut c_void {
+    extern "C" { fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void; }
+    dlsym(h, s)
+}
+#[cfg(windows)]
+unsafe fn dyn_open(p: *const c_char) -> *mut c_void {
+    extern "system" { fn LoadLibraryA(name: *const c_char) -> *mut c_void; }
+    LoadLibraryA(p)
+}
+#[cfg(windows)]
+unsafe fn dyn_sym(h: *mut c_void, s: *const c_char) -> *mut c_void {
+    extern "system" { fn GetProcAddress(h: *mut c_void, sym: *const c_char) -> *mut c_void; }
+    GetProcAddress(h, s)
 }
 
-const RTLD_NOW: c_int = 2;
 const ORT_API_VERSION: u32 = 17;
 const ORT_LOGGING_ERROR: i32 = 3;
 const ORT_DEVICE_ALLOCATOR: i32 = 0;
@@ -94,14 +109,16 @@ impl OrtApi {
             if let Some(dir) = exe.parent() {
                 cands.push(dir.join("lib/libonnxruntime.so"));
                 cands.push(dir.join("lib/libonnxruntime.dylib"));
+                cands.push(dir.join("lib/onnxruntime.dll"));
+                cands.push(dir.join("onnxruntime.dll"));
                 cands.push(dir.join("../lib/libonnxruntime.so"));
                 cands.push(dir.join("../lib/libonnxruntime.dylib"));
             }
         }
         cands.push(PathBuf::from("/opt/k12-pure/lib/libonnxruntime.so"));
-        cands.push(PathBuf::from("/Users/blackbird/.gemini/antigravity/scratch/k12_voice_models/libonnxruntime.dylib"));
         cands.push(PathBuf::from("libonnxruntime.so"));
         cands.push(PathBuf::from("libonnxruntime.dylib"));
+        cands.push(PathBuf::from("onnxruntime.dll"));
         let mut last_err = String::from("no_ort_lib_found");
         for p in cands {
             let s = p.to_string_lossy();
@@ -109,13 +126,13 @@ impl OrtApi {
                 Ok(c) => c,
                 Err(_) => continue,
             };
-            let handle = unsafe { dlopen(cstr.as_ptr(), RTLD_NOW) };
+            let handle = unsafe { dyn_open(cstr.as_ptr()) };
             if handle.is_null() {
                 last_err = format!("dlopen_failed:{s}");
                 continue;
             }
             let sym = CString::new("OrtGetApiBase").unwrap();
-            let base_fn_ptr = unsafe { dlsym(handle, sym.as_ptr()) };
+            let base_fn_ptr = unsafe { dyn_sym(handle, sym.as_ptr()) };
             if base_fn_ptr.is_null() {
                 last_err = format!("missing_OrtGetApiBase:{s}");
                 continue;

@@ -1673,6 +1673,16 @@ fn eval_http_request(req: BTreeMap<String, GridVal>, fab: &mut GridFabric) -> Pr
             body,
         };
     }
+    if (req.get("method").map(|v| v.as_str_owned()).as_deref() == Some("GET") || head_only)
+        && (req_path == "/api/hw/probe" || req_path == "/app/api/hw/probe")
+    {
+        let body = if head_only { String::new() } else { crate::vt_abi::hw_probe_json() };
+        return PreparedHttpResp::Standard {
+            status: 200,
+            headers: "Content-Type: application/json\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n".into(),
+            body,
+        };
+    }
     let range_hdr = match req.get("headers") {
         Some(GridVal::Map(hm)) => hm.get("range").map(|v| v.as_str_owned()),
         _ => None,

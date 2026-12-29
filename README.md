@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v3.4.0)
+# K12 Cellware (`k12-cellware` v3.4.1)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -28,14 +28,22 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v3.4.0`)
+## Measured Footprint (`v3.4.1`)
 - **Executable capsules:** **`252` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,998 B`, `0` cells near/over `12,000 B`, `691 × 2 = 1,382` tests PASS, `BD12_PURE 128/128`, `LB12_B 100/100`, `QA12 JS syntax 10/10`)
 - **Native `K12F v5` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`3,010,816 B`)** each for `TF12-v5`–`TF12-v8`
-- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.93 MB` (`2,026,847 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (**`258.60x`** word-lexicon dedup, **`62.15x`** source-lexicon dedup)
+- **Cold store (`k12_cold.k12f`, `K12F v5`):** **`1.93 MB` (`2,026,849 B`)** via zero-dep pure-Rust LZ4 block compression over frequency-sorted `uleb128` streams (**`258.60x`** word-lexicon dedup, **`62.15x`** source-lexicon dedup)
 - **Browser VM (`k12_vm.wasm`):** **`~325 KB` (`332,906 B`)**, `no_std`, zero dependencies, supports `K12F v1–v5` LZ4, `Arc` CoW VM, lazy compilation & binary shards offline in browser `CacheStorage`
-- **Stage-0 host kernel (`src/{main,vm,host,llm,voice,raster,vt_abi,sandbox}.rs`):** **`10,399` non-test LOC** (`main: 1,432`, `host: 2,996`, `vm: 2,057`, `llm: 1,545`, `voice: 1,610`, `raster: 469`, `vt_abi: 30`, `sandbox: 260`), `std`-only bare `rustc` (`34/34` unit tests, `0` warnings, zero external crates)
+- **Stage-0 host kernel (`src/{main,vm,host,llm,voice,raster,vt_abi,sandbox}.rs`):** **`10,881+` non-test LOC**, `std`-only bare `rustc` (**`36/36` unit tests, `0` warnings**, builds natively on **Linux x86_64/ARM64, macOS ARM64, and Windows x86_64** with zero external crates)
 
-## Verified Release Metrics (`v3.4.0` — Self-Contained OS-Kernel Sandboxing)
+## Verified Release Metrics (`v3.4.1` — ARM64 NEON `dotprod`, Unified Silicon Probe & Native Windows)
+- **ARM64 NEON `dotprod` (`sdot`) + Baseline NEON SIMD (`src/llm.rs`):**
+  - Eliminated the `aarch64` scalar fallback for Q4×i8 and i8×i8 matmul via stable inline ARMv8.2 `sdot` (plus `vmull_s8`/`vpadalq_s16` baseline NEON for older ARM64 chips like Raspberry Pi 4).
+  - Measured on Apple Silicon MacBook (`256×1536×16` Q4×i8, `exact_match: true`): **`538 µs → 196 µs` (`2.74×` faster single-threaded vs auto-vectorized scalar)**.
+- **Unified Zero-Crate Silicon Probe (`src/vt_abi.rs`, `--hw-probe`, `GET /api/hw/probe`):**
+  - Runtime-detects CPU SIMD (`avx512f`/`avx2-maddubs`/`sse4.2`/`neon-dotprod-i8mm`/`neon-dotprod`/`neon-vmull`), Apple `VideoToolbox`/`Metal`/`AMX Accelerate`, Linux/Windows NVIDIA CUDA (`libcuda.so.1`/`nvcuda.dll`) + `NVENC`, and Linux `VAAPI`, with sandbox-safe fallback when `--sandbox` is active.
+- **Native Windows `k12_pure.exe` (`x86_64-pc-windows-msvc`, Zero Crates):**
+  - Added `LoadLibraryA`/`GetProcAddress` shims in `src/voice.rs` & `src/vt_abi.rs`, Windows `nvcuda.dll`/`nvEncodeAPI64.dll` probing, and **Windows Job Object** `--sandbox` (`ActiveProcessLimit=1`, `KILL_ON_JOB_CLOSE`), built & verified directly on `windows-latest` CI.
+- **Previous `v3.4.0` Highlights (Self-Contained OS-Kernel Sandboxing):**
 - **Zero-Docker Kernel Self-Sandboxing (`src/sandbox.rs`, `--sandbox`, `--try`, `--sandbox-self-test`, `--ephemeral`):**
   - Irreversible one-way kernel confinement applied **after** loading `k12_cold.k12f` into RAM: **macOS Seatbelt** (`sandbox_init` `(deny default)`) and **Linux Landlock LSM + seccomp-bpf** (`execve`/`execveat`/`socket`/`connect`/`ptrace`/`mount`/`chroot`/`bpf` → `EPERM`) + `RLIMIT_CORE=0`/`RLIMIT_NOFILE<=256`.
   - **No self-escalation possible:** zero RPCs, opcodes, or flags can disable an active sandbox; only a human operator can stop the process and restart without `--sandbox` (`--promote-guide`).

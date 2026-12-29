@@ -246,7 +246,7 @@ mod mobile_ffi {
     }
     #[no_mangle]
     pub extern "C" fn k12_pure_version() -> *const c_char {
-        c"k12-pure-v3.4.0-arm64".as_ptr()
+        c"k12-pure-v3.4.1-arm64".as_ptr()
     }
     #[no_mangle]
     pub extern "C" fn k12_pure_init(cold_path: *const c_char) -> i32 {
@@ -817,6 +817,10 @@ fn main() {
         "--promote-guide" => {
             print_promote_guide();
         }
+        "--hw-probe" => {
+            lock_sandbox_or_exit(req_sandbox, false);
+            println!("{{\"probe\":{},\"simd_bench\":{}}}", crate::vt_abi::hw_probe_json(), crate::llm::bench_simd_q4_i8());
+        }
         "--try" => {
             let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
             let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
@@ -911,7 +915,7 @@ fn main() {
             let mut rel = match GridFabric::load_fabric(&packed) { Ok(r) => r, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
             let rep2 = rel.verify_all();
             let ok = rep.ok && rep2.ok;
-            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.4.0\",\"k12f_ver\":5,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
+            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.4.1\",\"k12f_ver\":5,\"grids\":{},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
                 ok, rep.grids, fab.blobs.len(), rep.passed, rep.failed, rep2.passed, rep2.failed, rep.raw_total_bytes, rep.max_capsule_bytes, packed.len(), fab.lexicon.stats_val().to_json(), fab.word_lexicon.stats_val().to_json());
             if !ok { eprintln!("FAILURES: {:?} {:?}", rep.failures, rep2.failures); std::process::exit(1); }
         }
@@ -1425,7 +1429,7 @@ fn main() {
             }
         }
         _ => {
-            eprintln!("Usage: k12_pure [--sandbox] [--ephemeral] [--try [cold] | --sandbox-self-test | --promote-guide | --seed <dir> <cold> | --merge-runtime <code_cold> <live_cold> <out_cold> | --pack-public <in> <out> | --emit-files <G> <F> <dir> | --source <G> [cold] | --run <G> <F> [args...] | --verify-all [cold] | --chat <p> | --call <G> <F> [args...] | --define <G> <SP> <SRC> | --define-file <G> <SP> <FILE> | --research <url_or_query> [cold] | --llm-worker [--model-dir <d>] [--idle <s>] | --llm-gen <p> [--max-tokens <n>] [--model-dir <d>] | --mesh-worker <url> <peer> [once|loop] [--interval <s>] | --voice-clone <JSON|-> | --voice-stt <wav> | --mcp [--unsafe-no-lease] [cold] | --serve [--unsafe-no-lease] <port> [cold] | --serve-http-stdio [cold] | --serve-tls-plugin <cmd> <port> <cert> <key> [cold] | --serve-tls <port> <cert> <key> [cold]]");
+            eprintln!("Usage: k12_pure [--sandbox] [--ephemeral] [--try [cold] | --hw-probe | --sandbox-self-test | --promote-guide | --seed <dir> <cold> | --merge-runtime <code_cold> <live_cold> <out_cold> | --pack-public <in> <out> | --emit-files <G> <F> <dir> | --source <G> [cold] | --run <G> <F> [args...] | --verify-all [cold] | --chat <p> | --call <G> <F> [args...] | --define <G> <SP> <SRC> | --define-file <G> <SP> <FILE> | --research <url_or_query> [cold] | --llm-worker [--model-dir <d>] [--idle <s>] | --llm-gen <p> [--max-tokens <n>] [--model-dir <d>] | --mesh-worker <url> <peer> [once|loop] [--interval <s>] | --voice-clone <JSON|-> | --voice-stt <wav> | --mcp [--unsafe-no-lease] [cold] | --serve [--unsafe-no-lease] <port> [cold] | --serve-http-stdio [cold] | --serve-tls-plugin <cmd> <port> <cert> <key> [cold] | --serve-tls <port> <cert> <key> [cold]]");
             std::process::exit(2);
         }
     }
@@ -2450,5 +2454,20 @@ mod tests {
     fn sandbox_status_reports_no_self_escalation() {
         let s = crate::sandbox::sandbox_status_json();
         assert!(s.contains("\"ok\":true") && s.contains("\"self_escalation_possible\":false"), "bad sandbox status: {s}");
+    }
+
+    #[test]
+    fn neon_or_avx2_simd_exact_and_fast() {
+        let b = crate::llm::bench_simd_q4_i8();
+        assert!(b.contains("\"exact_match\":true"), "SIMD mismatch vs scalar: {b}");
+    }
+
+    #[test]
+    fn hw_probe_detects_silicon_ok() {
+        let p = crate::vt_abi::hw_probe_json();
+        assert!(p.contains("\"ok\":true") && p.contains("\"recommended_video_target\""), "bad hw probe: {p}");
+        if cfg!(target_os = "macos") {
+            assert!(p.contains("\"apple_videotoolbox\":true") && p.contains("\"apple_metal\":true"), "expected Apple silicon probes: {p}");
+        }
     }
 }

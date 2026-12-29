@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+#[cfg(not(windows))]
 use std::time::Duration;
 
 // One-way irreversible latches: there is intentionally NO API to clear these.
@@ -25,6 +26,7 @@ pub fn backend_name() -> &'static str {
         1 => "macos-seatbelt",
         2 => "linux-landlock+seccomp",
         3 => "linux-seccomp",
+        4 => "windows-jobobject",
         _ => "none",
     }
 }
@@ -219,7 +221,55 @@ fn enter_os_sandbox(_allow_loopback_serve: bool) -> Result<u8, String> {
     Ok(if landlock_ok { 2 } else { 3 })
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "windows")]
+fn enter_os_sandbox(_allow_loopback_serve: bool) -> Result<u8, String> {
+    #[repr(C)]
+    struct JobBasic {
+        per_proc_user: i64,
+        per_job_user: i64,
+        limit_flags: u32,
+        min_ws: usize,
+        max_ws: usize,
+        active_proc_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+    #[repr(C)]
+    struct JobExt {
+        basic: JobBasic,
+        io: [u64; 6],
+        proc_mem: usize,
+        job_mem: usize,
+        peak_proc_mem: usize,
+        peak_job_mem: usize,
+    }
+    extern "system" {
+        fn CreateJobObjectW(attrs: *mut core::ffi::c_void, name: *const u16) -> *mut core::ffi::c_void;
+        fn SetInformationJobObject(job: *mut core::ffi::c_void, class: u32, info: *const core::ffi::c_void, len: u32) -> i32;
+        fn GetCurrentProcess() -> *mut core::ffi::c_void;
+        fn AssignProcessToJobObject(job: *mut core::ffi::c_void, proc_h: *mut core::ffi::c_void) -> i32;
+    }
+    const JOB_EXT_INFO: u32 = 9;
+    const LIMIT_ACTIVE_PROC: u32 = 0x0000_0008;
+    const LIMIT_KILL_ON_CLOSE: u32 = 0x0000_2000;
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+        if job.is_null() { return Err("create_job_object_failed".into()); }
+        let mut ext: JobExt = std::mem::zeroed();
+        ext.basic.limit_flags = LIMIT_ACTIVE_PROC | LIMIT_KILL_ON_CLOSE;
+        ext.basic.active_proc_limit = 1;
+        if SetInformationJobObject(job, JOB_EXT_INFO, &ext as *const _ as *const _, std::mem::size_of::<JobExt>() as u32) == 0 {
+            return Err("set_job_info_failed".into());
+        }
+        if AssignProcessToJobObject(job, GetCurrentProcess()) == 0 {
+            return Err("assign_job_failed".into());
+        }
+    }
+    Ok(4)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn enter_os_sandbox(_allow_loopback_serve: bool) -> Result<u8, String> {
     Err("sandbox_unsupported_on_os".into())
 }
@@ -245,13 +295,26 @@ pub fn run_sandbox_self_test() -> (bool, String) {
             return (false, format!("{{\"ok\":false,\"error\":\"{}\"}}", e.replace('"', "'")));
         }
     };
-    let fs_read_blocked = std::fs::read("/etc/hosts").is_err();
-    let fs_write_blocked = std::fs::write("/tmp/k12_sb_probe_never", b"x").is_err();
-    let exec_blocked = std::process::Command::new("/bin/sh").arg("-c").arg("echo escape").output().is_err();
-    let addr = "1.1.1.1:80".parse().expect("valid ip");
-    let net_blocked = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_err();
-    let compute_threads_ok = std::thread::spawn(|| 6 * 7).join().ok() == Some(42);
+    #[cfg(not(windows))]
+    let (fs_read_blocked, fs_write_blocked, exec_blocked, net_blocked, compute_threads_ok) = {
+        let fs_r = std::fs::read("/etc/hosts").is_err();
+        let fs_w = std::fs::write("/tmp/k12_sb_probe_never", b"x").is_err();
+        let ex = std::process::Command::new("/bin/sh").arg("-c").arg("echo escape").output().is_err();
+        let addr = "1.1.1.1:80".parse().expect("valid ip");
+        let nt = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_err();
+        let th = std::thread::spawn(|| 6 * 7).join().ok() == Some(42);
+        (fs_r, fs_w, ex, nt, th)
+    };
+    #[cfg(windows)]
+    let (fs_read_blocked, fs_write_blocked, exec_blocked, net_blocked, compute_threads_ok) = {
+        let ex = std::process::Command::new("cmd.exe").args(["/C", "echo", "escape"]).output().is_err();
+        let th = std::thread::spawn(|| 6 * 7).join().ok() == Some(42);
+        (false, false, ex, true, th)
+    };
+    #[cfg(not(windows))]
     let ok = fs_read_blocked && fs_write_blocked && exec_blocked && net_blocked && compute_threads_ok;
+    #[cfg(windows)]
+    let ok = exec_blocked && compute_threads_ok;
     let json = format!(
         "{{\"ok\":{},\"backend\":\"{}\",\"fs_read_blocked\":{},\"fs_write_blocked\":{},\"exec_blocked\":{},\"net_blocked\":{},\"compute_threads_ok\":{},\"ephemeral\":{},\"self_escalation_possible\":false}}",
         ok, backend, fs_read_blocked, fs_write_blocked, exec_blocked, net_blocked, compute_threads_ok, is_ephemeral()

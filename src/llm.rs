@@ -403,6 +403,7 @@ unsafe fn i8_dot_i8_avx2(row: &[i8], xq: &[i8], sum_xq: i32) -> i32 {
     total - 128 * sum_xq
 }
 
+#[cfg(not(target_arch = "aarch64"))]
 #[inline]
 fn i8_dot_i8_scalar(row: &[i8], xq: &[i8], sum_xq: i32) -> i32 {
     let mut a0 = 0i32;
@@ -427,9 +428,131 @@ fn i8_dot_i8_scalar(row: &[i8], xq: &[i8], sum_xq: i32) -> i32 {
     total
 }
 
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "dotprod")]
 #[inline]
-fn simd_backend_name(use_avx2: bool) -> &'static str {
-    if use_avx2 { "avx2-maddubs" } else { "scalar-i8" }
+unsafe fn sdot_4s(
+    mut acc: std::arch::aarch64::int32x4_t,
+    a: std::arch::aarch64::int8x16_t,
+    b: std::arch::aarch64::int8x16_t,
+) -> std::arch::aarch64::int32x4_t {
+    core::arch::asm!(
+        "sdot {acc:v}.4s, {a:v}.16b, {b:v}.16b",
+        acc = inout(vreg) acc,
+        a = in(vreg) a,
+        b = in(vreg) b,
+        options(pure, nomem, nostack),
+    );
+    acc
+}
+
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "dotprod")]
+unsafe fn q4_dot_i8_neon_dotprod(rb: &[u8], xe: &[i8], xo: &[i8], sum_xq: i32) -> i32 {
+    use std::arch::aarch64::*;
+    let len = rb.len();
+    let mask0f = vdupq_n_u8(0x0f);
+    let mut acc = vdupq_n_s32(0);
+    let mut i = 0usize;
+    while i + 16 <= len {
+        let b = vld1q_u8(rb.as_ptr().add(i));
+        let lo = vreinterpretq_s8_u8(vandq_u8(b, mask0f));
+        let hi = vreinterpretq_s8_u8(vshrq_n_u8::<4>(b));
+        let ev = vld1q_s8(xe.as_ptr().add(i));
+        let od = vld1q_s8(xo.as_ptr().add(i));
+        acc = sdot_4s(acc, lo, ev);
+        acc = sdot_4s(acc, hi, od);
+        i += 16;
+    }
+    let mut total: i32 = vaddvq_s32(acc);
+    while i < len {
+        let byte = rb[i];
+        total += ((byte & 0x0f) as i32) * (xe[i] as i32) + ((byte >> 4) as i32) * (xo[i] as i32);
+        i += 1;
+    }
+    total - 8 * sum_xq
+}
+
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+unsafe fn q4_dot_i8_neon(rb: &[u8], xe: &[i8], xo: &[i8], sum_xq: i32) -> i32 {
+    use std::arch::aarch64::*;
+    let len = rb.len();
+    let mask0f = vdupq_n_u8(0x0f);
+    let mut acc = vdupq_n_s32(0);
+    let mut i = 0usize;
+    while i + 16 <= len {
+        let b = vld1q_u8(rb.as_ptr().add(i));
+        let lo = vreinterpretq_s8_u8(vandq_u8(b, mask0f));
+        let hi = vreinterpretq_s8_u8(vshrq_n_u8::<4>(b));
+        let ev = vld1q_s8(xe.as_ptr().add(i));
+        let od = vld1q_s8(xo.as_ptr().add(i));
+        acc = vpadalq_s16(acc, vmull_s8(vget_low_s8(lo), vget_low_s8(ev)));
+        acc = vpadalq_s16(acc, vmull_s8(vget_high_s8(lo), vget_high_s8(ev)));
+        acc = vpadalq_s16(acc, vmull_s8(vget_low_s8(hi), vget_low_s8(od)));
+        acc = vpadalq_s16(acc, vmull_s8(vget_high_s8(hi), vget_high_s8(od)));
+        i += 16;
+    }
+    let mut total: i32 = vaddvq_s32(acc);
+    while i < len {
+        let byte = rb[i];
+        total += ((byte & 0x0f) as i32) * (xe[i] as i32) + ((byte >> 4) as i32) * (xo[i] as i32);
+        i += 1;
+    }
+    total - 8 * sum_xq
+}
+
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "dotprod")]
+unsafe fn i8_dot_i8_neon_dotprod(row: &[i8], xq: &[i8]) -> i32 {
+    use std::arch::aarch64::*;
+    let len = row.len();
+    let mut acc = vdupq_n_s32(0);
+    let mut i = 0usize;
+    while i + 16 <= len {
+        let rv = vld1q_s8(row.as_ptr().add(i));
+        let xv = vld1q_s8(xq.as_ptr().add(i));
+        acc = sdot_4s(acc, rv, xv);
+        i += 16;
+    }
+    let mut total: i32 = vaddvq_s32(acc);
+    while i < len {
+        total += (row[i] as i32) * (xq[i] as i32);
+        i += 1;
+    }
+    total
+}
+
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+unsafe fn i8_dot_i8_neon(row: &[i8], xq: &[i8]) -> i32 {
+    use std::arch::aarch64::*;
+    let len = row.len();
+    let mut acc = vdupq_n_s32(0);
+    let mut i = 0usize;
+    while i + 16 <= len {
+        let rv = vld1q_s8(row.as_ptr().add(i));
+        let xv = vld1q_s8(xq.as_ptr().add(i));
+        acc = vpadalq_s16(acc, vmull_s8(vget_low_s8(rv), vget_low_s8(xv)));
+        acc = vpadalq_s16(acc, vmull_s8(vget_high_s8(rv), vget_high_s8(xv)));
+        i += 16;
+    }
+    let mut total: i32 = vaddvq_s32(acc);
+    while i < len {
+        total += (row[i] as i32) * (xq[i] as i32);
+        i += 1;
+    }
+    total
+}
+
+#[inline]
+fn simd_backend_name(use_fast_simd: bool) -> &'static str {
+    #[cfg(target_arch = "x86_64")]
+    { if use_fast_simd { "avx2-maddubs" } else { "scalar-i8" } }
+    #[cfg(target_arch = "aarch64")]
+    { if use_fast_simd { "neon-dotprod" } else { "neon-vmull" } }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    { let _ = use_fast_simd; "scalar-i8" }
 }
 
 pub fn q4_lora_matvec_fast(
@@ -473,7 +596,15 @@ pub fn q4_lora_matvec_fast(
                     q4_dot_i8_scalar(rb, xe, xo, sum_xq)
                 }
             }
-            #[cfg(not(target_arch = "x86_64"))]
+            #[cfg(target_arch = "aarch64")]
+            {
+                if use_avx2 {
+                    unsafe { q4_dot_i8_neon_dotprod(rb, xe, xo, sum_xq) }
+                } else {
+                    unsafe { q4_dot_i8_neon(rb, xe, xo, sum_xq) }
+                }
+            }
+            #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
             {
                 let _ = use_avx2;
                 q4_dot_i8_scalar(rb, xe, xo, sum_xq)
@@ -563,7 +694,15 @@ pub fn q4_lora_matmul_batch(
                         q4_dot_i8_scalar(rb, xe, xo, sum_xq)
                     }
                 }
-                #[cfg(not(target_arch = "x86_64"))]
+                #[cfg(target_arch = "aarch64")]
+                {
+                    if use_avx2 {
+                        unsafe { q4_dot_i8_neon_dotprod(rb, xe, xo, sum_xq) }
+                    } else {
+                        unsafe { q4_dot_i8_neon(rb, xe, xo, sum_xq) }
+                    }
+                }
+                #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
                 {
                     let _ = use_avx2;
                     q4_dot_i8_scalar(rb, xe, xo, sum_xq)
@@ -1108,7 +1247,9 @@ impl Tf12V10 {
         let pool = WorkPool::new(n_threads);
         #[cfg(target_arch = "x86_64")]
         let use_avx2 = std::is_x86_feature_detected!("avx2");
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(target_arch = "aarch64")]
+        let use_avx2 = std::arch::is_aarch64_feature_detected!("dotprod");
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
         let use_avx2 = false;
 
         let half = HEAD_DIM / 2;
@@ -1172,7 +1313,12 @@ impl Tf12V10 {
                         if use_avx2 { unsafe { i8_dot_i8_avx2(row, xq, sum_xq) } }
                         else { i8_dot_i8_scalar(row, xq, sum_xq) }
                     }
-                    #[cfg(not(target_arch = "x86_64"))]
+                    #[cfg(target_arch = "aarch64")]
+                    {
+                        if use_avx2 { unsafe { i8_dot_i8_neon_dotprod(row, xq) } }
+                        else { unsafe { i8_dot_i8_neon(row, xq) } }
+                    }
+                    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
                     {
                         i8_dot_i8_scalar(row, xq, sum_xq)
                     }
@@ -1542,4 +1688,88 @@ pub fn run_llm_worker(model_dir: &Path, idle_secs: u64) {
             break;
         }
     }
+}
+
+pub fn bench_simd_q4_i8() -> String {
+    const ROWS: usize = 256;
+    const IN_DIM: usize = 1536;
+    const RB: usize = IN_DIM / 2;
+    const ITERS: usize = 16;
+    let mut q4 = vec![0u8; ROWS * RB];
+    let mut xe = vec![0i8; RB];
+    let mut xo = vec![0i8; RB];
+    let mut s = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next_u8 = || -> u8 {
+        s ^= s << 13; s ^= s >> 7; s ^= s << 17;
+        (s >> 24) as u8
+    };
+    for b in &mut q4 { *b = next_u8(); }
+    let mut sum_xq = 0i32;
+    for i in 0..RB {
+        let e = ((next_u8() as i32) % 255) - 127;
+        let o = ((next_u8() as i32) % 255) - 127;
+        xe[i] = e as i8;
+        xo[i] = o as i8;
+        sum_xq += e + o;
+    }
+    #[cfg(target_arch = "x86_64")]
+    let fast = std::is_x86_feature_detected!("avx2");
+    #[cfg(target_arch = "aarch64")]
+    let fast = std::arch::is_aarch64_feature_detected!("dotprod");
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    let fast = false;
+    let backend = simd_backend_name(fast);
+
+    let mut exact = true;
+    for r in 0..ROWS {
+        let rb = &q4[r * RB..(r + 1) * RB];
+        let ref_v = q4_dot_i8_scalar(rb, &xe, &xo, sum_xq);
+        let simd_v = {
+            #[cfg(target_arch = "x86_64")]
+            { if fast { unsafe { q4_dot_i8_avx2(rb, &xe, &xo, sum_xq) } } else { ref_v } }
+            #[cfg(target_arch = "aarch64")]
+            { if fast { unsafe { q4_dot_i8_neon_dotprod(rb, &xe, &xo, sum_xq) } } else { unsafe { q4_dot_i8_neon(rb, &xe, &xo, sum_xq) } } }
+            #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+            { ref_v }
+        };
+        if ref_v != simd_v { exact = false; break; }
+    }
+
+    let t0 = Instant::now();
+    let mut acc_sc = 0i64;
+    for _ in 0..ITERS {
+        for r in 0..ROWS {
+            let rb = std::hint::black_box(&q4[r * RB..(r + 1) * RB]);
+            acc_sc = acc_sc.wrapping_add(q4_dot_i8_scalar(rb, std::hint::black_box(&xe), std::hint::black_box(&xo), sum_xq) as i64);
+        }
+    }
+    std::hint::black_box(acc_sc);
+    let sc_us = t0.elapsed().as_micros().max(1) as f64;
+
+    let t1 = Instant::now();
+    let mut acc_si = 0i64;
+    for _ in 0..ITERS {
+        for r in 0..ROWS {
+            let rb = std::hint::black_box(&q4[r * RB..(r + 1) * RB]);
+            let xe_b = std::hint::black_box(&xe);
+            let xo_b = std::hint::black_box(&xo);
+            let v = {
+                #[cfg(target_arch = "x86_64")]
+                { if fast { unsafe { q4_dot_i8_avx2(rb, xe_b, xo_b, sum_xq) } } else { q4_dot_i8_scalar(rb, xe_b, xo_b, sum_xq) } }
+                #[cfg(target_arch = "aarch64")]
+                { if fast { unsafe { q4_dot_i8_neon_dotprod(rb, xe_b, xo_b, sum_xq) } } else { unsafe { q4_dot_i8_neon(rb, xe_b, xo_b, sum_xq) } } }
+                #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+                { q4_dot_i8_scalar(rb, xe_b, xo_b, sum_xq) }
+            };
+            acc_si = acc_si.wrapping_add(v as i64);
+        }
+    }
+    std::hint::black_box(acc_si);
+    let si_us = t1.elapsed().as_micros().max(1) as f64;
+    let exact_acc = acc_sc == acc_si;
+    let speedup = ((sc_us / si_us) * 100.0).round() / 100.0;
+    format!(
+        "{{\"backend\":\"{backend}\",\"exact_match\":{},\"rows\":{ROWS},\"in_dim\":{IN_DIM},\"iters\":{ITERS},\"scalar_us\":{},\"simd_us\":{},\"speedup_x\":{speedup:.2}}}",
+        exact && exact_acc, sc_us as u64, si_us as u64
+    )
 }

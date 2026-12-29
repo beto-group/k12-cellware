@@ -18,24 +18,30 @@ jobs:
             asset: k12-cellware-linux-x86_64
           - os: ubuntu-24.04-arm
             asset: k12-cellware-linux-arm64
+          - os: windows-latest
+            asset: k12-cellware-windows-x86_64.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Check bare rustc toolchain (zero Cargo)
+        shell: bash
         run: rustc --version
 
       - name: Build bare-rustc binary (${{ matrix.asset }})
+        shell: bash
         run: |
           rustc --edition 2021 --check-cfg 'cfg(k12_lib)' --check-cfg 'cfg(test)' \
             -C opt-level=3 -C lto=thin -C strip=symbols \
             src/main.rs -o "${{ matrix.asset }}"
-          chmod +x "${{ matrix.asset }}"
+          chmod +x "${{ matrix.asset }}" || true
 
       - name: Verify against bundled k12_cold.k12f
+        shell: bash
         run: ./"${{ matrix.asset }}" --verify-all ./k12_cold.k12f
 
       - name: Upload binary + SHA256 to GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

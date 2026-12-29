@@ -14,6 +14,7 @@ K12 Cellware follows a **kernel-sandboxable, fail-closed by default** security m
 - `src/sandbox.rs` uses **one-way atomic latches** — there is no RPC, opcode, MCP tool, or CLI flag that disables an active sandbox.
 - On **macOS**, `sandbox_init` installs an irreversible Seatbelt `(deny default)` profile (only self-info/self-signal/sysctl/mach-lookup, plus optional `localhost:*` inbound bind for `--serve`).
 - On **Linux**, `prctl(PR_SET_NO_NEW_PRIVS)` + Landlock ABI v1 (zero path rules) + `seccomp-bpf` (`execve`, `execveat`, `socket`, `connect`, `ptrace`, `mount`, `chroot`, `bpf` return `EPERM`) irreversibly confine the process.
+- On **Windows**, `windows-jobobject` (`CreateJobObjectW` + `SetInformationJobObject` with `ActiveProcessLimit = 1` + `KILL_ON_JOB_CLOSE`) blocks all child process spawns at the kernel level while Stage-0 latches keep disk writes and outbound fetches disabled (honest scope: `fs_read_blocked`/`fs_write_blocked` are reported `false` on Windows Job Objects; use WSL2 or `k12_vm.wasm` for full FS lockdown).
 - Verify actively on any machine:
   ```bash
   ./k12_pure --sandbox-self-test
