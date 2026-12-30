@@ -1,9 +1,9 @@
 # K12 Cellware: From a Sub-12 KB Pure-Rust Sovereign Stack to a 100% Pure-Grid Neuro-Symbolic Runtime
 
 **Author:** BETO GROUP LLC (d/b/a BETO.GROUP) — https://k12.beto.group/  
-**Date:** December 28, 2026  
-**Version:** 4.3 (Unified Phase I + Phase II Architecture Paper — `v3.3.0`)  
-**Repository:** https://github.com/beto-group/k12-cellware (`v3.3.0`)  
+**Date:** December 30, 2026  
+**Version:** 4.5 (Unified Phase I + Phase II Architecture Paper — `v3.8.0`)  
+**Repository:** https://github.com/beto-group/k12-cellware (`v3.8.0`)  
 **Terms & License:** https://k12.beto.group/terms (`LICENSE.md`, Terms v8)
 
 ---
@@ -13,7 +13,7 @@
 Modern software and AI-enabled systems routinely stitch together multi-gigabyte model weights, heterogeneous runtime interpreters (Python, Node.js), external reverse proxies, container orchestrators (`k3s`), and packfile-heavy version control (`.git`), creating large operational footprints and fragile dependency chains. **K12 Cellware** explores the opposite extreme across two consecutive architectural phases built by BETO GROUP LLC in December 2026:
 
 1. **Phase I — Pure-Rust Sovereign Substrate (`rust_kathara`, Dec 5–21, 2026):** Collapses edge TLS termination, post-quantum `KHTTP/12` transport, declarative cluster reconciliation, secrets management, deduplicated storage (`VFS12`), hash-chained version control (`GIT12`), multi-mode social feeds (`FD12`), lossless sub-12 KB SPA sharding (`AT12` + `CM8` + `WG12`), frontier-math primitives (`FM12`), and a `2895` Elo chess engine (`CH12`) into a single zero-dependency Pure-Rust codebase (`220` `.rs` files, `143,779` LOC) serving live HTTPS traffic in `~7.0 MB` RSS RAM.
-2. **Phase II — 100% Pure-Grid Runtime (`k12-cellware`, Dec 22–26, 2026):** Goes one layer deeper by collapsing the runtime *itself* into a minimal, `std`-only bare-`rustc` stage-0 microkernel (`src/{main,vm,host}.rs`, `3,118` non-test LOC — zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python) executing **`99` self-contained `<= 12,000 B` S-expression grid capsules** across all **`12/12` Kathara spheres** inside one deduplicated binary cold store (`k12_cold.k12f`, `K12F v2`, `2.39 MB`, `220.5x` word-lexicon dedup). Phase II adds a pure-grid Rust compiler (`RS12` / `RS12_CHK` / `RS12_B`) emitting verified `wasm32` with loops and linear memory, an offline `274 KB` `no_std` browser VM (`k12_vm.wasm`), installable `<= 12 KB` cartridges (`CT12`), zero-leakage blind evaluation receipts (`LB12`: `15/15 = 100%`), `60/60`-bit blind neural parity watermarking (`PV12`), and non-banning adaptive defense (`HHJ12` + `HHJ12_W`).
+2. **Phase II — 100% Pure-Grid Runtime (`k12-cellware`, Dec 22–30, 2026):** Goes one layer deeper by collapsing the runtime *itself* into a minimal, `std`-only bare-`rustc` stage-0 microkernel (zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python) executing **`297` self-contained `<= 12,000 B` S-expression grid capsules** across all **`12/12` Kathara spheres** plus `41` binary blobs inside one deduplicated cold store (`k12_cold.k12f`, `K12F v6` with precompiled bytecode, `3.15 MB`, `252.7x` word-lexicon dedup). Phase II adds a pure-grid Rust compiler (`RS12` / `RS12_CHK` / `RS12_B` / `RS12_NAT`) emitting verified `wasm32`, `aarch64`, and `x86_64`, an offline `344 KB` `no_std` browser VM (`k12_vm.wasm`), installable `<= 12 KB` cartridges (`CT12`), zero-leakage blind evaluation receipts (`LB12`: `100%`, `0` leakage), `60/60`-bit blind neural parity watermarking (`PV12`), non-banning adaptive defense (`HHJ12` + `HHJ12_W`), fail-closed `--sandbox`/`--ephemeral` isolation, a `13`-tool stdio/HTTP MCP server (`MC12`), a streaming OpenAI/Anthropic pass-through zero-token proxy (`k12_pure --proxy`), and a 5-loop autonomous night-cycle evolution harness (`EV12_EVO` + `EV12_AUTO` + `SL12_INGEST`).
 
 We report verified measurements from both phases alongside honest scope limitations — including the intentional deferral of the public web chat UI until conversational grounding is fully tested, the deferral of mobile APK/IPA artifacts past the initial public release, and explicit distinctions between held-out micro-benchmarks and frontier-scale external suites.
 
@@ -26,12 +26,12 @@ Deploying autonomous agents alongside web portals, storage, TLS termination, and
 **K12 Cellware** tests whether an entire sovereign computing stack — and then its own executable runtime — can fit inside a verifiable **`<= 12 KB` capsule discipline**:
 
 - **Phase I (`rust_kathara`)** proved that *infrastructure* (edge TLS, orchestration, crypto, storage, VCS, lossless SPA delivery, and symbolic/associative reasoning) collapses into one zero-dependency Pure-Rust binary backed by a `<= 12 KB` core (`KT12`, `8,047 B`) and an append-only compressed cold store (`CL12`/`CZ12`).
-- **Phase II (`k12-cellware`)** proved that *the runtime organs themselves* (router, compiler, verifier, MCP server, legal surface, web UI, cartridge validator, blind evaluator, provenance, and defense) can live as **`99` editable, hot-reloadable `<= 12,000 B` S-expression grid capsules** stored inside a single portable file (`k12_cold.k12f`) executed identically on native Linux/macOS, inside a `274 KB` offline browser WASM VM, or over stdio MCP.
+- **Phase II (`k12-cellware`)** proved that *the runtime organs themselves* (router, compiler, verifier, MCP server, legal surface, web UI, cartridge validator, blind evaluator, provenance, and defense) can live as **`297` editable, hot-reloadable `<= 12,000 B` S-expression grid capsules** stored inside a single portable `K12F v6` file (`k12_cold.k12f`) executed identically on native Linux/macOS, inside an offline `k12_vm.wasm` browser VM, over stdio/HTTP MCP (`13` tools), or through a streaming `--proxy` pipe.
 
 ### Core Contributions
 1. **Dual-Tier `<= 12 KB` State + Content-Addressed Cold Recall (`KT12` + `CL12`/`CZ12`):** Strict byte-capped active cores paired with `sha256d`-verified, `CZ12`-compressed persistent storage and `O(1)` boot index reload.
 2. **Sovereign Single-Binary Edge, Cluster & Storage (`rust_kathara`):** Replaces Caddy, `k3s`, `hellpot`, Synapse, and five Python/Podman daemons in `~7.0 MB` RSS while cutting local workspace storage from `9.9 GB` to `1.8 GB` (`81.8%` reduction) via `VFS12`/`GIT12`.
-3. **Zero-Cargo, Zero-Python Pure-Grid Runtime (`k12-cellware` + `K12F v2`):** `99` executable `<= 12,000 B` capsules (`max_capsule_bytes: 11,859 B`, `0` near cap), `220.5x` word-lexicon deduplication, atomic `0s`-downtime hot-reload, and a `274 KB` `no_std` WASM VM.
+3. **Zero-Cargo, Zero-Python Pure-Grid Runtime (`k12-cellware` + `K12F v6`):** `297` executable `<= 12,000 B` capsules (`780+` unit tests, `128/128` `BD12_PURE` checks, `max_capsule_bytes <= 12,000 B`), `252.7x` word-lexicon deduplication, precompiled bytecode cold store, atomic `0s`-downtime hot-reload, and a `344 KB` `no_std` WASM VM.
 4. **Pure-Grid Compilation, Verification & Provenance (`RS12`, `LB12`, `CT12`, `PV12`, `HHJ12`):** In-grid Rust-to-WASM compilation with borrow checking, loops, and linear memory; isolated blind evaluation receipts (`15/15 = 100%`, `leakage_blocked: 0`); `60/60`-bit blind weight-parity watermarks; and non-banning adaptive honeytoken defense with verifiable sector micro-work handshakes.
 5. **Lossless Sub-12 KB Web Delivery (`AT12` + Continuous `CM8` + `WG12`):** Serves full production web applications (`www.beto.group`) where every HTTP response and compressed data shard stays strictly `<= 12,288 B` without gzip.
 
@@ -83,16 +83,16 @@ To serve full modern SPAs without exceeding `12,288 B` per HTTP response (no gzi
 Phase II eliminates build systems, scripts, and monolithic host binaries by refactoring the entire runtime into executable **`<= 12,000 B` S-expression capsules** orchestrated by a frozen microkernel.
 
 ### 4.1 Stage-0 Microkernel, Browser WASM VM & MCP
-- **Host Kernel (`src/{main,vm,host}.rs`):** Strictly **`3,118` non-test LOC** (`main.rs`: `726` non-test LOC) using **`std`-only bare `rustc`**. Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python.
-- **Offline Browser VM (`k12_vm.wasm`):** **`274 KB` (`274,736 B`) `no_std` WebAssembly** runtime executing the identical `k12_cold.k12f` fabric inside browser `CacheStorage` with zero VPS requests after static download.
-- **MCP Interface (`MC12`):** `k12_pure --mcp k12_cold.k12f` exposes `k12_query`, `k12_evolve`, `k12_control`, `k12_distill`, `k12_code_search`, `k12_browser`, `k12_3d`, `k12_ranking`, `k12_telemetry`, and `k12_provenance` over stdio JSON-RPC.
+- **Host Kernel (`src/{main,vm,host,llm,voice,raster,sandbox,vt_abi}.rs`):** Zero-dependency **`std`-only bare `rustc`**. Zero `Cargo.toml`, zero `Cargo.lock`, zero `src/lib.rs`, zero `.sh` scripts, zero Python.
+- **Offline Browser VM (`k12_vm.wasm`):** **`344 KB` (`344,456 B`) `no_std` WebAssembly** runtime executing the identical `k12_cold.k12f` fabric inside browser `CacheStorage` with zero VPS requests after static download.
+- **MCP Interface (`MC12` + `MC12_B` + `MC12_C`):** `k12_pure --mcp k12_cold.k12f` (and `POST /mcp`) exposes **`13` Pure-Grid tools**: `k12_query`, `k12_evolve`, `k12_control`, `k12_code_search`, `k12_browser`, `k12_3d`, `k12_distill`, `k12_ranking`, `k12_telemetry`, `k12_provenance`, `k12_proxy`, `k12_batch`, and `k12_metrics`, with automatic `refresh_if_stale()` reload on external cold-store updates.
 
-### 4.2 The 12-Sphere Fabric, Mitosis & `K12F v2` Cold Store
-All **`99` executable grids** map across all **`12/12` Kathara spheres** (`D1`–`D12`), linked by declared conduits verified by **`AD12`** (`broken_conduits: []`, `orphan_grids: []`, `undeclared_calls: []`, `wt12_synced: true`, `xj12_synced: true`). Whenever a grid approaches `12,000 B`, **mitosis** splits responsibilities into cohesive sibling grids (e.g., `RS12` → `RS12_CHK` + `RS12_B`, `WB12` → `WB12_B` + `WB12_C`, `PW12` → `PW12_UI` + `PW12_WASM`, `BD12_GATE` → `BD12_GATE_B`, `LD12` → `LD12_LEGAL` + `LD12_PAPER`, `HHJ12` → `HHJ12_W`). At `v0.6.2`, `max_capsule_bytes <= 11,859 B` and `near_cap_count = 0`.
+### 4.2 The 12-Sphere Fabric, Mitosis & `K12F v6` Cold Store
+All **`297` executable grids** map across all **`12/12` Kathara spheres** (`D1`–`D12`), linked by declared conduits verified by **`AD12`** (`broken_conduits: []`, `orphan_grids: []`, `undeclared_calls: []`, `wt12_synced: true`, `xj12_synced: true`). Whenever a grid approaches `12,000 B`, **mitosis** splits responsibilities into cohesive sibling grids (e.g., `RS12` → `RS12_CHK` + `RS12_B`, `WB12` → `WB12_B..H`, `PW12` → `PW12_UI` + `PW12_WASM`, `MC12` → `MC12_B` + `MC12_C`, `LD12` → `LD12_LEGAL` + `LD12_PAPER`, `HHJ12` → `HHJ12_W`). After string-preserving compaction across `14` pinched capsules (`-9,479 B`), **`max_capsule_bytes = 11,881 B`** and **`pinch_count = 4`** (`>= 11,800 B`).
 
-**`K12F v2`** stores all `98` capsules plus `CL12` knowledge in a single **`2.39 MB`** file using two-level dictionary deduplication:
-- **Source lexicon:** `693,619 B` raw (`825,841 B` interned across `381,985` refs) → `61,871 B` unique (**`44.4x` dedup ratio**).
-- **Word lexicon:** `11,760,073 B` raw (`4,571,120 B` interned across `2,236,293` refs) → `98,534 B` unique (**`220.5x` dedup ratio**).
+**`K12F v6`** stores all `297` precompiled-bytecode capsules, **`41` content-addressed binary blobs**, and `CL12` knowledge in a single **`~3.15 MB`** file using two-level dictionary deduplication plus LZ4 block compression (`v1–v6` backwards-compatible):
+- **Source lexicon:** **`~63.5x` dedup ratio** (`>2.24 MB` raw).
+- **Word lexicon:** **`~252.7x` dedup ratio** (`>25.4 MB` raw).
 - **`--pack-public`:** Produces sanitized redistributable cold stores stripping secret/token/key fields while disabling lease enforcement on the exported copy.
 - **`refresh_if_stale()`:** Atomic `mv` updates to `k12_cold.k12f` trigger automatic in-process reload with **`0s` downtime**.
 
@@ -136,20 +136,20 @@ Without invoking `rustc`, the pure-grid compiler parses Rust-subset functions, p
 | `AT12` + `CM8` (`www.beto.group`) | React Bundle Sharding | **`267,576 B` → `88,275 B`** (`2.64 bpc`) | `9` shards, all `<= 12,288 B` |
 | `WG12` (`www.beto.group`) | Legal/FAQ/Deck Corpus | **`247,918 B` → `100,310 B`** (`3.24 bpc`) | `10` shards, all `<= 12,288 B` |
 
-### 5.3 Phase II Results (`K12 Cellware / k12-cellware v0.7.0`)
+### 5.3 Phase II Current State (`K12 Cellware / k12-cellware v3.7.0`)
 
 | Subsystem / Metric | Result | Verification |
 |---|---|---|
-| Stage-0 Host Kernel | **`3,118` non-test LOC** (`main.rs`: `726`) | Bare `rustc`, `0` Cargo / `lib.rs` / `.sh` / Python |
-| Executable Grid Capsules | **`102` grids across `12/12` spheres** | Max `11,859 B`, `near_cap_count: 0` |
-| Browser VM (`k12_vm.wasm`) | **`274,736 B` (`274 KB`)** | `no_std`, offline `CacheStorage`, `0` deps |
-| `BM12` Regression Suite | **`87/87 (100%)`** | `BD12 verify-release` Step 3 |
-| `LB12` + `LB12_B` Blind Eval | **`93/100 (93%)`, `leakage_blocked: 0`** | `math: 30/30`, `rs12: 15/15`, `lm12: 15/15`, `chat: 10/10`, `sec: 14/15`, `nn12: 9/15` |
-| `LB12_B:run-chat-eval` | **`98/100 (98%)`, `provenance_leaks: 0`** | `math: 26/26`, `rs12: 12/12`, `chat: 10/10`, `docs_lm: 11/12`, `abstain: 19/20`, `adv: 20/20` |
+| Stage-0 Host Kernel | Zero-dep bare `rustc` (`0` Cargo / `lib.rs` / `.sh` / Python) | **`43/43`** Rust unit tests PASS |
+| Executable Grid Capsules | **`297` grids across `12/12` spheres + `41` blobs** | `max_capsule_bytes: 11,881 B`, `pinch_count: 4` |
+| Grid Unit Tests (`--verify-all`) | **`781/781` + `781/781` reloaded (`0` failed)** | `297/297` precompiled bytecode (`K12F v6`) |
+| Pure-Grid Gate (`BD12_PURE`) | **`128/128 (100%)`** | `zero_bash: true`, `AD12` `ok: true` |
+| Browser VM (`k12_vm.wasm`) | **`344,456 B` (`344 KB`)** | `no_std`, offline `CacheStorage`, `0` deps |
+| `CH12` v2 Chess Engine | **`55`-fn `12D` + SIMD NNUE (`13.7 KB` WASM)** | Calibrated WDL + `EV12_AUTO` evolution |
+| `MC12` MCP Tool Server | **`13` tools** (`k12_proxy`, `k12_batch`, `k12_metrics`, ...) | Local stdio + live `POST /mcp` |
+| `EV12_EVO` 5-Loop Night-Cycle | Compiler `8/8`, Retrieval `4/4` (`0` FP), Red-Team `6/6` (`0` FP) | Live VPS `k12-night-cycle.service` |
 | `PV12` Blind Watermark | **`60/60` bits (`5/5` spots)** | Re-verified post-edit |
-| `RS12_MOD` Rust → `wasm32` | **2-fn tokenizer (`188 B`), `count_tokens=6`** | Executed in Node V8 WASM (`mem_load8` + cross-fn call) |
-| Public Web Pages (`k12.beto.group`) | **`<= 12,288 B` per origin response** | `/`, `/paper`, `/app/`, `/app/k12-app.js`, `/terms` |
-| GitHub Actions CI | **Ubuntu + macOS bare `rustc`** | `.github/workflows/verify.yml` |
+| Live VPS Health (`QA12`) | **`VPS_OK` (`~103–113 MB` RSS, `69%` disk)** | `CL12.docs(481+)` preserved via `--merge-runtime` |
 
 ---
 
@@ -165,7 +165,7 @@ Without invoking `rustc`, the pure-grid compiler parses Rust-subset functions, p
 
 ## 7. Conclusion
 
-Across 22 days of engineering (Dec 5–26, 2026), K12 Cellware progressed from a single-binary Pure-Rust sovereign edge and storage substrate (**Phase I**, `143,779` LOC, `~7.0 MB` RSS, `-81.8%` disk consolidation) into a **100% Pure-Grid neuro-symbolic runtime** (**Phase II**, `3,118` non-test LOC host kernel, `99` executable `<= 12,000 B` capsules in one `2.39 MB` `K12F v2` cold store, `274 KB` offline browser WASM VM, pure-grid Rust-to-WASM compilation, blind SHA-256 eval receipts, `60/60` weight-parity watermarking, and adaptive non-banning defense). Every design choice favors transparency, small auditable units, honest scope boundaries, and local-first sovereignty.
+Across 26 days of engineering (Dec 5–30, 2026), K12 Cellware progressed from a single-binary Pure-Rust sovereign edge and storage substrate (**Phase I**, `143,779` LOC, `~7.0 MB` RSS, `-81.8%` disk consolidation) into a **100% Pure-Grid neuro-symbolic runtime** (**Phase II**, zero-dependency bare-`rustc` microkernel, `297` executable `<= 12,000 B` capsules and `41` binary blobs in one `~3.15 MB` `K12F v6` cold store with precompiled bytecode, `344 KB` offline browser WASM VM, pure-grid Rust-to-WASM/ARM64/x86_64 compilation, blind SHA-256 eval receipts, `60/60` weight-parity watermarking, OS sandbox isolation, `13`-tool MCP, streaming pass-through `--proxy`, and 5-loop autonomous night-cycle evolution). Every design choice favors transparency, small auditable units, honest scope boundaries, and local-first sovereignty.
 
 ---
 
@@ -508,4 +508,36 @@ In `v1.4.0`, K12 Cellware achieved **Stage-1 Self-Hosting**:
 - **`TF12-v10` weights:** `tf12_v10_{embed,l0..l27,lora}.bin` and `tokenizer.json` are optional external runtime assets (not bundled inside the `~1.5 MB` `k12_cold.k12f` store). On CPU (`4`-core EPYC), a `1.5B` model still hits `5.48–7.16 decode tok/s` and shows occasional minor `1.5B`-scale spelling drift (`VR32I` vs `RV32I`).
 - **Quant desks:** `TR12_HL`, `TR12_ALPHA`, and `TR12_CARRY` remain strictly **`paper_only: true`** with zero exchange keys until a 30-day unattended soak with `p < 0.01` on `5,000+` bars is satisfied.
 - **Public release curation:** Experimental audio/voice workflows, social-media media helpers, and native mobile app binaries remain intentionally excluded from the public `k12-cellware` `v3.3.0` repository.
+
+---
+
+## Appendix AE: `v3.7.0` — `K12F v6` Precompiled Bytecode, Sandbox Isolation, `13`-Tool MCP, Streaming `--proxy` & 5-Loop Autonomous `EV12_EVO`
+
+- **Precompiled Cold Store (`K12F v6`):** `297` bytecode-compiled capsules across `12/12` spheres + `41` content-addressed binary blobs (`~3.15 MB`, `~63.5×` source / `~252.7×` word dedup, `781/781` tests + `781/781` reloaded PASS, `BD12_PURE 128/128`, `AD12 audit-network` `ok: true`). String-preserving compaction across `14` pinched grids reclaimed `9,479 B`, cutting `pinch_count` from `15` to `4` and `max_capsule_bytes` from `11,994 B` to `11,881 B`.
+- **Fail-Closed Sandbox & Runtime Preservation (`src/sandbox.rs`, `src/main.rs`):** `--sandbox` / `--ephemeral` OS isolation without self-escalation; `merge_runtime_fabrics` preserves `SL12`, `CT12`, `LB12`, `MS12_PEER`, `LN12`, `MC12`, `CL12.docs`, `CH12` evolution weights/generation, and `PROXY12` `misses`/`learned_rules` across zero-loss deploys (`43/43` Rust unit tests PASS).
+- **`13`-Tool MCP & Production Streaming `--proxy` (`MC12`, `PROXY12`, `A2A12`):** `k12_pure --mcp` and `POST /mcp` expose `k12_proxy`, `k12_batch` (`<= 12` deterministic tasks/call), and `k12_metrics` with automatic `refresh_if_stale()` reload. Local `k12_pure --proxy` supports `Content-Length` + chunked HTTP, Anthropic/OpenAI structured content arrays, `tool_result`/media bypass safety, zero-buffer SSE streaming, allowlisted auth header forwarding (never logged), and a bounded 32-key PII-redacted miss tracker.
+- **5-Loop Autonomous Night-Cycle (`EV12_EVO` + `EV12_AUTO` + `SL12_INGEST`):** Every `k12-night-cycle.service` run executes five fail-closed checks: (1) `PROXY12` recurring miss promotion (`learned_rules`, creative-control guarded), (2) safe line-level headroom compaction, (3) `RS12_NAT` `aarch64`+`x86_64` kernel verification (`8/8` safe, `62 B`), (4) `CL12` + `MOG12_SEM` retrieval holdout (`4/4` TP, `0` FP), and (5) `SG12` adversarial red-team (`6/6` caught, `0` FP).
+- **CC0 Sculpted Human & Evolving Chess:** `FIT12`/`BODY12_GEN`/`FACE12_GEN` ship a CC0-1.0 MakeHuman HM08 mesh packed across `11` K12F blobs (`114.2 KB`), and `CH12` v2 runs a `55`-fn evolving `12D` + SIMD NNUE engine compiled by `RS12_MOD` to `13.7 KB` WASM.
+
+---
+
+## Appendix AF: `v3.8.0` — Native HTTP/TLS, VM Network Lockdown, Apple Metal GPU, `7.8×` Verify Speedup, Lossless Media & `CH12` Fixes
+
+- **Fabric & Binary Footprint (`v3.8.0`):** `310` bytecode-compiled `<= 12,000 B` capsules across `12/12` Kathara spheres (`max_capsule_bytes: 11,893 B`, `0` grids near cap), `90` content-addressed binary blobs, `k12_cold.k12f` (`K12F v6`) `4,100,492 B` (`~64.4×` source / `~207.8×` word dedup), `k12_vm.wasm` `351 KB` (`no_std`, offline `310` grids), `60/60` Rust unit tests (`full` + `zero-ORT`, `0` warnings), `852/852` + `852/852` reloaded grid tests, `BD12_PURE 128/128`, `QA12 verify-parity 9/9`, `QA12 JS syntax 10/10` (`0` missing DOM IDs), and `LB12_B 100/100` (`0` provenance leaks). Mac `k12_pure_zero_ort`: **`999 KB` (`1,022,912 B`, `< 1 MB`)**.
+- **Native Pure-Rust HTTP/1.1 & Linux `libssl` TLS (`src/host.rs`):** `fetch_http_tcp_native` executes all `http://` requests directly over pinned `std::net::TcpStream` with HTTP/1.1 chunked decoding (zero `curl` spawn); `fetch_https_openssl_native` handles `https://` on Linux via `dlopen("libssl.so.3" | "libssl.so.1.1")` with `SSL_VERIFY_PEER` + SNI.
+- **Third-Party Dependency Boundary (Honest Matrix):**
+  | Layer | Primary K12 Mechanism | Remaining Optional OS/Library Fallback |
+  | :--- | :--- | :--- |
+  | Plain `http://` | Native `std::net::TcpStream` (`src/host.rs`) | None |
+  | `https://` (Linux) | Native `libssl.so.3`/`1.1` `dlopen` (`SSL_VERIFY_PEER`) | `curl` only if `libssl` absent |
+  | `https://` (macOS) | Pinned SSRF-guarded wrapper | `curl` for TLS until native SecureTransport/Rustls |
+  | Media probe / trim | Native WAV/MP4 `edts/elst` (`--media-probe`, `--media-trim`) | `ffmpeg`/`afconvert` only for compressed AAC/H.264 decode |
+  | GPU compute (macOS) | Zero-crate `Metal.framework` MSL (`src/metal.rs`, `1.95×` NEON) | CPU NEON/AVX2/scalar fallback |
+  | Zero-ORT binary | `k12_pure_zero_ort` (`999 KB`, no `libonnxruntime`) | Full `k12_pure` uses optional Kokoro/Parakeet ONNX weights |
+- **VM-Enforced Single Network Choke Point (`BR12_NET_B`, `src/vm.rs`):** `eval_expr` enforces that only `BR12_NET_B` may invoke `http-fetch` / `http-fetch-many`; `AD12::audit-effects` verifies **`309/310` grids zero-network** (`net_count: 1`, `pure_count: 202/310`).
+- **`7.8×` Faster Verification & `3.3×` Faster Ship (`src/vm.rs`, `src/main.rs`):** Native `OpId::FuzzyScan` + `OpId::FuzzyMaxsim` (`FZ12` shrunk `11,778 B → 9,533 B`), `Arc<Vec<u8>>` zero-copy blobs, work-stealing heaviest-first `verify_grids` with `--profile`, `--verify-dirty --diff`, deduplicated `--replicate --verified-sha`, parallel `--self-rebuild --both` (`thin` LTO full / `fat` LTO `< 1 MB` zero-ORT), and one-shot `--ship`. Measured: `--verify-all` `113s → 14.8s`, `--verify-all --fast` `47.8s → 7.2s`, `--verify-dirty FX12` `28.0s → 3.5s`, `BD12_PURE` `43s → 7s`, `FZ12::hybrid-search` `1,139 ms → 178 ms`, `MEM12::unified-search` `1,111 ms → 177 ms`, `SL12::night-cycle` `7,238 ms → 1,689 ms`, `EV12_EVO::run-all-5` `6,668 ms → 952 ms`, grid-only `--ship` `14.1s`, full `--ship` w/ parallel VPS dual rebuild `336s → 102.5s`.
+- **Unified Kathara Spine (`KT12`, `BUS12`, `HR12`, `OPT12`, `SL12`):** Rebalanced 12 spheres (`KT12::sphere-energy` balance ratio `0.0247 → 0.2034`, `8.2×`), atomic `SL12 → OPT12` night-cycle execution, and diode-gated `BUS12` routing.
+- **Pure-Grid Chess Fixes (`CH12` + `CH12_BB`):** Fixed a board-corruption bug in `CH12_BB::set_side` (missing `set_ep(64)` left a stale en-passant square after `1. e2->e4`, corrupting `sq 52` during `undo_mv`; now `ch2: 36 27, corrupted: 0`), and upgraded `CH12` to a 12-position + dynamic `extra_fens` suite with adaptive multi-rate LR line search (`0.25..0.001`).
+- **Honest Scope Limits (`v3.8.0`):** `K12_MICRO_TTS_V1` (`152.6 KB`) remains experimental Griffin-Lim synthesis (not intelligible production speech; full binary uses optional Kokoro/Parakeet weights). `CH12`'s `gen: 78` weights sit at `loss: 0.0036` (the L2 fixed-point of the `0.04` anchor regularizer on the 12-position suite) and await external self-play/Stockfish-scored positions in `CH12.extra_fens`. Quant desks remain strictly `paper_only: true`.
+
 

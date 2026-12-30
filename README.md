@@ -1,4 +1,4 @@
-# K12 Cellware (`k12-cellware` v3.7.0)
+# K12 Cellware (`k12-cellware` v3.8.0)
 
 [![Verify Release Gate](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml/badge.svg)](https://github.com/beto-group/k12-cellware/actions/workflows/verify.yml)
 
@@ -28,14 +28,22 @@ Set up a K12 Cellware Node on this machine. Fetch and follow https://k12.beto.gr
 
 Unlike OS-flashing agent images that wipe a 128 GB disk and hand agents passwordless `sudo`, **K12 Node (`ND12`)** installs one static binary (`~1.0 MB`) + one cold store (`~3.9 MB`) into `~/.k12-node/`, runs `--verify-all`, wires MCP automatically, and optionally starts a persistent user-space daemon (`systemd --user` / `LaunchAgent`) with lease-gated `POST /api/node/exec`.
 
-## Measured Footprint (`v3.7.0`)
-- **Executable capsules:** **`263` pure-logic cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,998 B`, `0` cells near/over `12,000 B`, **`263/263` pre-compiled binary bytecode in `K12F v6`**, `703 × 2 = 1,406` tests PASS, `BD12_PURE 128/128`, `LB12_B 100/100`, `ARENA12 10/10`, `QA12 JS syntax 10/10`)
-- **Native `K12F v6` binary shards:** **`30` SHA-256 raw shards (`344,982 B`, each `<= 12,288 B`)** bundled + **`246` lazy `<= 12,288 B` SHA-256 shards (`3,010,816 B`)** each for `TF12-v5`–`TF12-v8`
-- **Cold store (`k12_cold.k12f`, `K12F v6`):** **`2.67 MB` (`2,799,914 B`)** with LZ4 + frequency-sorted `uleb128` + `BC12` pre-compiled binary cell bytecode (**`256.82x`** word-lexicon dedup, **`62.26x`** source-lexicon dedup)
-- **Browser VM (`k12_vm.wasm`):** **`~336 KB`**, `no_std`, zero dependencies, supports `K12F v1–v6` LZ4 + `BC12` offline
-- **Stage-0 host kernel (`src/{main,vm,host,llm,voice,raster,vt_abi,sandbox}.rs`):** **`10,946` non-test LOC**, `std`-only bare `rustc` (**`42/42` unit tests, `0` warnings**, builds natively on **Linux x86_64/ARM64, macOS ARM64, and Windows x86_64** with zero external crates)
+## Measured Footprint (`v3.8.0`)
+- **Executable capsules:** **`310` bytecode-compiled cells** across all **`12/12`** Kathara spheres (`max_capsule_bytes: 11,893 B`, `0` cells near/over `12,000 B`, **`310/310` pre-compiled binary bytecode in `K12F v6`**, `852 × 2 = 1,704` tests PASS in **`14.8s`**, `BD12_PURE 128/128`, `LB12_B 100/100`, `QA12 verify-parity 9/9`, `QA12 JS syntax 10/10`, `0` missing DOM IDs)
+- **Native `K12F v6` binary shards:** **`90` SHA-256 raw blobs** bundled inside `k12_cold.k12f` (`4.10 MB`, `64.43x` source-lexicon dedup, `207.80x` word-lexicon dedup)
+- **Browser VM (`k12_vm.wasm`):** **`351 KB`**, `no_std`, zero dependencies, supports `K12F v1–v6` LZ4 + `BC12` offline (`310` grids)
+- **Zero-ORT Mac binary (`k12_pure_zero_ort`):** **`999 KB` (`1,022,912 B`, `< 1 MB`)** including `std`-only Apple Metal GPU compute
+- **Stage-0 host kernel (`src/*.rs`, 10 files):** **`14,616` non-test LOC**, `std`-only bare `rustc` (**`60/60` unit tests** full + zero-ORT, `0` warnings)
 
-## Verified Release Metrics (`v3.7.0` — Live AMX Prefill, Verified Native `RS12_NAT` JIT, Zero-Token LLM Proxy & `.k12` Browser Drop Portal)
+## Verified Release Metrics (`v3.8.0` — Native HTTP/TLS, VM Network Lockdown, Apple Metal GPU, `7.8×` Verify Speedup, Lossless Media & `CH12` Fixes)
+- **Native Pure-Rust HTTP/1.1 & Linux `libssl` TLS (`src/host.rs`):** Zero-`curl` `std::net::TcpStream` HTTP/1.1 with chunked decoding for all `http://` fetches, plus `dlopen("libssl.so.3" | "libssl.so.1.1")` TLS with `SSL_VERIFY_PEER` + SNI on Linux. (macOS HTTPS still falls back to pinned `curl`; compressed AAC/H.264 decode still falls back to `ffmpeg`/`afconvert`.)
+- **VM-Enforced Network Lockdown (`BR12_NET_B`, `src/vm.rs`):** Runtime-enforced egress choke point — **`309/310` grids zero-network** (`AD12::audit-effects`: `net_count: 1`, `pure_count: 202/310`).
+- **`7.8×` Faster Verification & `3.3×` Faster Ship:** Native `OpId::FuzzyScan` + `OpId::FuzzyMaxsim`, `Arc<Vec<u8>>` zero-copy blobs, work-stealing `verify_grids` (`--profile`), `--verify-dirty --diff`, deduplicated `--replicate --verified-sha`, parallel `--self-rebuild --both`, and one-shot `--ship`. Measured: `--verify-all` `113s → 14.8s`, `--verify-all --fast` `47.8s → 7.2s`, `--verify-dirty FX12` `28.0s → 3.5s`, `BD12_PURE` `43s → 7s`, `FZ12::hybrid-search` `1,139 → 178 ms`, `MEM12::unified-search` `1,111 → 177 ms`, grid-only `--ship` `14.1s`, full `--ship` w/ parallel VPS dual rebuild `336s → 102.5s`.
+- **Pure-Rust `std`-Only Apple Metal GPU (`src/metal.rs`):** Zero-crate `Metal.framework` compute (`1.95×` over NEON, `max_abs_err = 0.000021`, `parity_ok: true`) inside the `999 KB` zero-ORT Mac binary.
+- **Lossless Media (`--media-probe`, `--media-trim`, zero `ffmpeg`) + Unified Kathara Spine:** Sample-exact WAV slice + `13 ms` MP4 `edts/elst` offset trim; 12-sphere balance ratio jumped `0.0247 → 0.2034` (`8.2×`) with atomic `SL12 → OPT12` night cycles.
+- **Pure-Grid Chess Fixes (`CH12` + `CH12_BB`):** Fixed stale en-passant board corruption in `CH12_BB::set_side` (`set_ep(64);`, restoring `ch2: 36 27, corrupted: 0`), and upgraded `CH12` to a 12-position + `extra_fens` suite with adaptive multi-rate LR line search (`loss: 0.0036` at `gen: 78`).
+
+## Previous `v3.7.0` Highlights (Live AMX Prefill, Verified Native `RS12_NAT` JIT, Zero-Token LLM Proxy & `.k12` Browser Drop Portal)
 - **Native W^X Verified JIT Execution (`--jit-exec`, `src/vt_abi.rs`):**
   - Executes `RS12_NAT`-emitted machine code directly on bare metal via W^X memory (`MAP_JIT` + `sys_icache_invalidate` on macOS ARM64, `mprotect RX` + icache flush on Linux x86_64/ARM64, Win64 ABI adapter + `VirtualProtect RX` on Windows x64).
   - **Hard safety gates:** strictly rejects `svc`/`syscall`/`int 0x80`/`sysenter`, requires `ret` termination, and is **hard-disabled inside `--sandbox` (`jit_disabled_in_sandbox`)**.

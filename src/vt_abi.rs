@@ -173,7 +173,7 @@ fn amx_sgemm_fn() -> Option<extern "C" fn(i32, i32, i32, i32, i32, i32, f32, *co
     });
     if addr == 0 { None } else { Some(unsafe { std::mem::transmute(addr) }) }
 }
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[allow(dead_code)]
 pub fn amx_sgemm_rowmajor(m: usize, n: usize, k: usize, a: &[f32], b_t: &[f32], c: &mut [f32]) -> bool {
     #[cfg(target_os = "macos")]
     {

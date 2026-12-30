@@ -21,6 +21,9 @@ mod vt_abi;
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg_attr(k12_lib, allow(dead_code))]
 mod sandbox;
+#[cfg(all(not(target_arch = "wasm32"), target_os = "macos"))]
+#[cfg_attr(k12_lib, allow(dead_code))]
+mod metal;
 #[cfg(all(k12_lib, target_arch = "wasm32"))]
 mod wasm_abi {
     use std::cell::RefCell;
@@ -246,7 +249,7 @@ mod mobile_ffi {
     }
     #[no_mangle]
     pub extern "C" fn k12_pure_version() -> *const c_char {
-        c"k12-pure-v3.7.0-arm64".as_ptr()
+        c"k12-pure-v3.8.0-arm64".as_ptr()
     }
     #[no_mangle]
     pub extern "C" fn k12_pure_init(cold_path: *const c_char) -> i32 {
@@ -634,6 +637,15 @@ pub fn merge_runtime_fabrics(code: &mut crate::vm::GridFabric, live: &mut crate:
         ("LN12", &["custom_meanings", "query_bank"]),
         ("MC12", &["require_lease", "lease_secret"]),
         ("NIGHT12_REEL", &["seeds"]),
+        ("PROXY12", &["misses", "learned_rules"]),
+        ("HIST12", &["events", "scars", "trajectories"]),
+        ("NN12", &["W1", "b1", "W2", "b2", "boot_state", "boot_metrics"]),
+        ("MEM12", &["learned_concepts", "evo_stats"]),
+        ("LM12", &["trans", "vocab_size", "trained_docs"]),
+        ("GIT12", &["branches", "commits", "trees"]),
+        ("AD12", &["receipts"]),
+        ("KV12", &["cached_hex", "cached_sha"]),
+        ("S3D12_REN", &["cached_hex", "cached_sha"]),
     ];
     for (gid, keys) in rules {
         if !code.grids.contains_key(*gid) || !live.grids.contains_key(*gid) { continue; }
@@ -748,6 +760,24 @@ pub fn merge_runtime_fabrics(code: &mut crate::vm::GridFabric, live: &mut crate:
             }
         }
     }
+    if code.grids.contains_key("CH12") && live.grids.contains_key("CH12") {
+        let _ = code.ensure_compiled("CH12");
+        let _ = live.ensure_compiled("CH12");
+        let c_gen = code.grids.get("CH12").and_then(|g| g.data.get("evo_gen")).map(|v| v.as_i64()).unwrap_or(0);
+        let l_gen = live.grids.get("CH12").and_then(|g| g.data.get("evo_gen")).map(|v| v.as_i64()).unwrap_or(0);
+        if l_gen > c_gen {
+            if let Some(ld) = live.grids.get("CH12").map(|g| g.data.clone()) {
+                if let Some(cg) = code.grids.get_mut("CH12") {
+                    for k in ["evo_weights", "evo_gen", "evo_steps", "evo_loss"] {
+                        if let Some(lv) = ld.get(k) {
+                            cg.data.insert(k.to_string(), lv.clone());
+                        }
+                    }
+                    preserved.push(format!("CH12.evo({l_gen})"));
+                }
+            }
+        }
+    }
     (pat_count, preserved)
 }
 
@@ -785,6 +815,386 @@ fn print_promote_guide() {
   Local trusted dev only (in-memory lease bypass, warns on stderr):\n\
        k12_pure --mcp --unsafe-no-lease ./k12_cold.k12f"
     );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn extract_proxy_prompt(body: &str) -> (String, bool, bool) {
+    let Ok(crate::vm::GridVal::Map(root)) = crate::vm::json_parse(body) else {
+        return (String::new(), false, false);
+    };
+    let is_stream = root.get("stream").map(|v| v.as_bool()).unwrap_or(false);
+    let Some(crate::vm::GridVal::List(msgs)) = root.get("messages") else {
+        return (String::new(), is_stream, false);
+    };
+    let mut last_user: Option<&std::collections::BTreeMap<String, crate::vm::GridVal>> = None;
+    for m in msgs.iter().rev() {
+        if let crate::vm::GridVal::Map(mm) = m {
+            if mm.get("role").map(|r| r.as_str_owned()).as_deref() == Some("user") {
+                last_user = Some(mm);
+                break;
+            }
+        }
+    }
+    let Some(um) = last_user else {
+        return (String::new(), is_stream, false);
+    };
+    let Some(content) = um.get("content") else {
+        return (String::new(), is_stream, false);
+    };
+    match content {
+        crate::vm::GridVal::Str(s) => (s.clone(), is_stream, false),
+        crate::vm::GridVal::List(blocks) => {
+            let mut texts = Vec::new();
+            let mut skip = false;
+            for b in blocks.iter() {
+                if let crate::vm::GridVal::Map(bm) = b {
+                    let btype = bm.get("type").map(|t| t.as_str_owned()).unwrap_or_default();
+                    if matches!(btype.as_str(), "tool_result" | "image" | "image_url" | "document") {
+                        skip = true;
+                    } else if btype == "text" {
+                        if let Some(t) = bm.get("text").map(|v| v.as_str_owned()) {
+                            if !t.is_empty() { texts.push(t); }
+                        }
+                    }
+                }
+            }
+            (texts.join("\n"), is_stream, skip)
+        }
+        _ => (String::new(), is_stream, false),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn format_k12_sse(is_anthropic: bool, answer: &str) -> String {
+    let q = crate::vm::GridVal::Str(answer.to_string()).to_json();
+    if is_anthropic {
+        format!(
+            "event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_k12\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"k12-zero-token\",\"content\":[],\"usage\":{{\"input_tokens\":0,\"output_tokens\":0}}}}}}\n\n\
+             event: content_block_start\ndata: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"text\",\"text\":\"\"}}}}\n\n\
+             event: content_block_delta\ndata: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":{q}}}}}\n\n\
+             event: content_block_stop\ndata: {{\"type\":\"content_block_stop\",\"index\":0}}\n\n\
+             event: message_delta\ndata: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"end_turn\",\"stop_sequence\":null}},\"usage\":{{\"output_tokens\":0}}}}\n\n\
+             event: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n"
+        )
+    } else {
+        format!(
+            "data: {{\"id\":\"chatcmpl-k12\",\"object\":\"chat.completion.chunk\",\"model\":\"k12-zero-token\",\"choices\":[{{\"index\":0,\"delta\":{{\"role\":\"assistant\",\"content\":{q}}},\"finish_reason\":null}}]}}\n\n\
+             data: {{\"id\":\"chatcmpl-k12\",\"object\":\"chat.completion.chunk\",\"model\":\"k12-zero-token\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}]}}\n\n\
+             data: [DONE]\n\n"
+        )
+    }
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+fn read_http_request(rd: &mut std::io::BufReader<std::net::TcpStream>) -> Option<(String, String, Vec<(String, String)>, Vec<u8>)> {
+    use std::io::{BufRead, Read};
+    let mut rl = String::new();
+    if rd.read_line(&mut rl).unwrap_or(0) == 0 { return None; }
+    let pts: Vec<&str> = rl.split_whitespace().collect();
+    if pts.len() < 2 { return None; }
+    let (meth, path) = (pts[0].to_string(), pts[1].to_string());
+    let mut headers = Vec::new();
+    let mut clen = 0usize;
+    let mut chunked = false;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if rd.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() { break; }
+        if let Some((k, v)) = line.split_once(':') {
+            let ks = k.trim().to_string();
+            let vs = v.trim().to_string();
+            let kl = ks.to_ascii_lowercase();
+            if kl == "content-length" {
+                clen = vs.parse::<usize>().unwrap_or(0).min(4 * 1024 * 1024);
+            } else if kl == "transfer-encoding" && vs.to_ascii_lowercase().contains("chunked") {
+                chunked = true;
+            }
+            headers.push((ks, vs));
+        }
+    }
+    let mut body = Vec::new();
+    if chunked {
+        loop {
+            line.clear();
+            if rd.read_line(&mut line).unwrap_or(0) == 0 { break; }
+            let sz_hex = line.trim().split(';').next().unwrap_or("0");
+            let Ok(sz) = usize::from_str_radix(sz_hex, 16) else { break };
+            if sz == 0 {
+                let mut tr = String::new();
+                let _ = rd.read_line(&mut tr);
+                break;
+            }
+            if body.len().saturating_add(sz) > 4 * 1024 * 1024 { break; }
+            let mut chunk = vec![0u8; sz];
+            if rd.read_exact(&mut chunk).is_err() { break; }
+            body.extend_from_slice(&chunk);
+            let mut crlf = [0u8; 2];
+            let _ = rd.read_exact(&mut crlf);
+        }
+    } else if clen > 0 {
+        body.resize(clen, 0u8);
+        let _ = rd.read_exact(&mut body);
+    }
+    Some((meth, path, headers, body))
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+fn proxy_forward_curl(
+    upstream: &str,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    is_stream: bool,
+    mut client: std::net::TcpStream,
+) {
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+    let url = format!("{}{}", upstream.trim_end_matches('/'), path);
+    let mut cmd = Command::new("curl");
+    cmd.args(["-sS", "--no-buffer", "-X", method, "--max-time", "120", "--proto", "=http,https", "--proto-redir", "=http,https"]);
+    for (k, v) in headers {
+        let kl = k.to_ascii_lowercase();
+        if matches!(kl.as_str(), "authorization" | "x-api-key" | "anthropic-version" | "anthropic-beta" | "content-type" | "openai-organization" | "openai-project" | "accept") {
+            if !k.contains(['\r', '\n', '\0']) && !v.contains(['\r', '\n', '\0']) {
+                cmd.arg("-H").arg(format!("{k}: {v}"));
+            }
+        }
+    }
+    if !is_stream {
+        cmd.args(["-w", "\n__K12_HTTP_CODE__%{http_code}"]);
+    }
+    if !body.is_empty() && method != "GET" {
+        cmd.args(["--data-binary", "@-"]).stdin(Stdio::piped());
+    } else {
+        cmd.stdin(Stdio::null());
+    }
+    cmd.arg("--").arg(&url).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let Ok(mut child) = cmd.spawn() else {
+        let err = "{\"ok\":false,\"error\":\"upstream_spawn_failed\"}";
+        let _ = write!(client, "HTTP/1.1 502 Bad Gateway\r\nContent-Type: application/json\r\nX-K12-Route: UPSTREAM_ERR\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{err}", err.len());
+        return;
+    };
+    if !body.is_empty() && method != "GET" {
+        if let Some(mut si) = child.stdin.take() {
+            let _ = si.write_all(body);
+        }
+    }
+    if is_stream {
+        let _ = write!(client, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-K12-Route: UPSTREAM\r\nConnection: close\r\n\r\n");
+        let _ = client.flush();
+        if let Some(mut so) = child.stdout.take() {
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = so.read(&mut buf) {
+                if n == 0 { break; }
+                if client.write_all(&buf[..n]).is_err() { break; }
+                let _ = client.flush();
+            }
+        }
+        let _ = child.wait();
+    } else {
+        match child.wait_with_output() {
+            Ok(out) => {
+                let raw = String::from_utf8_lossy(&out.stdout);
+                let (resp_b, code) = if let Some((b, c)) = raw.rsplit_once("\n__K12_HTTP_CODE__") {
+                    (b, c.trim().parse::<u16>().unwrap_or(502))
+                } else if !out.status.success() {
+                    let e = "{\"ok\":false,\"error\":\"upstream_connect_failed\"}";
+                    let _ = write!(client, "HTTP/1.1 502 Bad Gateway\r\nContent-Type: application/json\r\nX-K12-Route: UPSTREAM_ERR\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{e}", e.len());
+                    return;
+                } else {
+                    (raw.as_ref(), 200u16)
+                };
+                let reason = match code { 200 => "OK", 201 => "Created", 400 => "Bad Request", 401 => "Unauthorized", 402 => "Payment Required", 403 => "Forbidden", 404 => "Not Found", 429 => "Too Many Requests", 500 => "Internal Server Error", _ => "OK" };
+                let _ = write!(client, "HTTP/1.1 {code} {reason}\r\nContent-Type: application/json\r\nX-K12-Route: UPSTREAM\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_b}", resp_b.len());
+            }
+            Err(_) => {
+                let err = "{\"ok\":false,\"error\":\"upstream_wait_failed\"}";
+                let _ = write!(client, "HTTP/1.1 502 Bad Gateway\r\nContent-Type: application/json\r\nX-K12-Route: UPSTREAM_ERR\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{err}", err.len());
+            }
+        }
+    }
+}
+
+#[cfg(all(unix, not(any(k12_lib, target_arch = "wasm32"))))]
+const MCP_LIST_CHANGED_NOTE: &str = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n";
+
+#[cfg(all(unix, not(any(k12_lib, target_arch = "wasm32"))))]
+fn exe_file_sig(p: &std::path::Path) -> Option<(u64, u128, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let md = std::fs::metadata(p).ok()?;
+    let mtime = md.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    Some((md.ino(), mtime, md.len()))
+}
+
+#[cfg(all(unix, not(any(k12_lib, target_arch = "wasm32"))))]
+fn maybe_self_exec_mcp(exe_path: &std::path::Path, boot_sig: Option<(u64, u128, u64)>, pending_line: &str) {
+    use std::os::unix::process::CommandExt;
+    if crate::sandbox::is_sandboxed() { return; }
+    let Some(bs) = boot_sig else { return };
+    let Some(cs) = exe_file_sig(exe_path) else { return };
+    if cs == bs || cs.2 <= 65536 { return; }
+    eprintln!("[k12] binary updated on disk -> self-exec hot-swap");
+    let mut cmd = std::process::Command::new(exe_path);
+    cmd.args(std::env::args_os().skip(1));
+    cmd.env("K12_MCP_PENDING_LINE", pending_line);
+    let err = cmd.exec();
+    eprintln!("[k12] self-exec failed (continuing with current binary): {err}");
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+fn replicate_cold_native(cold: &std::path::Path, verified_sha: Option<&str>) -> String {
+    use std::fs;
+    use std::path::PathBuf;
+    let raw = match fs::read(cold) {
+        Ok(b) => b,
+        Err(e) => return format!("{{\"ok\":false,\"error\":\"read:{}\"}}", e.to_string().replace('"', "\\\"")),
+    };
+    let sha = crate::vm::sha256_bytes_hex(&raw);
+    let mut fab = match crate::vm::GridFabric::load_fabric(&raw) {
+        Ok(f) => f,
+        Err(e) => return format!("{{\"ok\":false,\"error\":\"load:{}\"}}", e.replace('"', "\\\"")),
+    };
+    let verify_skipped = verified_sha == Some(sha.as_str());
+    let (grids, passed) = if verify_skipped {
+        (fab.grids.len(), 0usize)
+    } else {
+        let rep = fab.verify_all();
+        if !rep.ok {
+            return format!("{{\"ok\":false,\"error\":\"verify_failed\",\"failed\":{}}}", rep.failed);
+        }
+        (rep.grids, rep.passed)
+    };
+    let mut copied: Vec<String> = Vec::new();
+    let atomic_copy = |dst: &std::path::Path| -> bool {
+        if let Some(par) = dst.parent() { let _ = fs::create_dir_all(par); }
+        let tmp = PathBuf::from(format!("{}.tmp", dst.display()));
+        if fs::write(&tmp, &raw).is_ok() && fs::rename(&tmp, dst).is_ok() { true }
+        else { let _ = fs::remove_file(&tmp); false }
+    };
+    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let fold_snap = |dir: &std::path::Path, keep: usize| {
+        let _ = fs::create_dir_all(dir);
+        let mut snaps: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(dir)
+            .into_iter().flatten().flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                let n = p.file_name()?.to_str()?;
+                if n.starts_with("k12_") && n.ends_with(".k12f") {
+                    Some((e.metadata().ok()?.modified().ok()?, p))
+                } else { None }
+            }).collect();
+        snaps.sort_by(|a, b| b.0.cmp(&a.0));
+        let same = snaps.first().and_then(|(_, p)| fs::read(p).ok()).map(|b| crate::vm::sha256_bytes_hex(&b) == sha).unwrap_or(false);
+        if !same {
+            let sp = dir.join(format!("k12_nat_{ts}.k12f"));
+            let _ = atomic_copy(&sp);
+            snaps.insert(0, (std::time::SystemTime::now(), sp));
+        }
+        for (_, old) in snaps.into_iter().skip(keep) { let _ = fs::remove_file(old); }
+    };
+    if let Ok(home) = std::env::var("HOME") {
+        let k12_home = PathBuf::from(&home).join("k12");
+        if k12_home.exists() {
+            let dst = k12_home.join("k12_cold.k12f");
+            if atomic_copy(&dst) {
+                fold_snap(&k12_home.join("snapshots"), 2);
+                copied.push(format!("\"{}\"", dst.display()));
+            }
+        }
+        let ic = PathBuf::from(&home).join("Library/Mobile Documents/com~apple~CloudDocs/K12_Vault");
+        if ic.exists() {
+            let dst = ic.join("k12_cold.k12f");
+            if atomic_copy(&dst) {
+                fold_snap(&ic.join("snapshots"), 2);
+                copied.push(format!("\"{}\"", dst.display()));
+            }
+        }
+    }
+    format!(
+        "{{\"ok\":true,\"bytes\":{},\"grids\":{grids},\"passed\":{passed},\"verify_skipped\":{verify_skipped},\"sha256\":\"{sha}\",\"copied\":[{}]}}",
+        raw.len(), copied.join(",")
+    )
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+fn timings_top_json(timings: &[(String, u64)], limit: usize) -> String {
+    let items: Vec<String> = timings.iter().take(limit).map(|(g, ms)| format!("[\"{g}\",{ms}]")).collect();
+    format!("[{}]", items.join(","))
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+fn run_rustc_rebuild(src_path: &std::path::Path, out_path: &std::path::Path, zero_ort: bool, opt_lvl: &str, lto: &str) -> Result<(u64, u64), String> {
+    let t0 = std::time::Instant::now();
+    if let Some(par) = out_path.parent() {
+        let _ = std::fs::create_dir_all(par);
+    }
+    let tmp_out = std::path::PathBuf::from(format!("{}.{}.new", out_path.display(), std::process::id()));
+    let mut rustc_bin = std::path::PathBuf::from("rustc");
+    if let Ok(home) = std::env::var("HOME") {
+        let hc = std::path::PathBuf::from(home).join(".cargo/bin/rustc");
+        if hc.exists() && std::process::Command::new("rustc").arg("--version").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_err() {
+            rustc_bin = hc;
+        }
+    }
+    if std::path::Path::new("/root/.cargo/bin/rustc").exists() && std::process::Command::new(&rustc_bin).arg("--version").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_err() {
+        rustc_bin = std::path::PathBuf::from("/root/.cargo/bin/rustc");
+    }
+    let cgu = if lto == "fat" { "1" } else { "4" };
+    let mut cmd = std::process::Command::new(&rustc_bin);
+    cmd.args([
+        "--edition=2021",
+        "-C", &format!("opt-level={opt_lvl}"),
+        "-C", &format!("lto={lto}"),
+        "-C", &format!("codegen-units={cgu}"),
+        "-C", "panic=abort",
+        "-C", "strip=symbols",
+    ]);
+    if cfg!(target_os = "macos") {
+        cmd.args(["-C", "link-arg=-Wl,-dead_strip"]);
+    }
+    if zero_ort {
+        cmd.args(["--cfg", "k12_zero_ort"]);
+    }
+    cmd.arg(src_path).arg("-o").arg(&tmp_out);
+    let st = cmd.status().map_err(|e| format!("rustc spawn failed: {e}"))?;
+    if !st.success() {
+        let _ = std::fs::remove_file(&tmp_out);
+        return Err(format!("rustc exited {st}"));
+    }
+    if let Err(e) = std::fs::rename(&tmp_out, out_path) {
+        let _ = std::fs::remove_file(&tmp_out);
+        return Err(format!("rename failed: {e}"));
+    }
+    let sz = std::fs::metadata(out_path).map(|m| m.len()).unwrap_or(0);
+    Ok((sz, t0.elapsed().as_millis() as u64))
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+fn compute_dirty_grids(fab: &crate::vm::GridFabric, base_cold: &std::path::Path) -> Result<Vec<String>, String> {
+    let base_raw = std::fs::read(base_cold).map_err(|e| format!("read base {}: {e}", base_cold.display()))?;
+    let base = crate::vm::GridFabric::load_fabric(&base_raw)?;
+    let mut changed = Vec::new();
+    for (id, cap) in &fab.grids {
+        match base.grids.get(id) {
+            Some(bg) if bg.sha256 == cap.sha256 => {}
+            _ => changed.push(id.clone()),
+        }
+    }
+    Ok(changed)
+}
+
+#[cfg(not(any(k12_lib, target_arch = "wasm32")))]
+fn expand_affected_grids(fab: &mut crate::vm::GridFabric, changed: &[String]) -> Vec<String> {
+    if changed.is_empty() { return Vec::new(); }
+    let csv = changed.join(",");
+    if let Ok(crate::vm::GridVal::Map(m)) = fab.call_grid("QA12", "affected-grids", &[crate::vm::GridVal::Str(csv)]) {
+        if let Some(crate::vm::GridVal::List(xs)) = m.get("affected") {
+            let out: Vec<String> = xs.iter().map(|v| v.as_str_owned()).filter(|s| !s.is_empty()).collect();
+            if !out.is_empty() { return out; }
+        }
+    }
+    changed.to_vec()
 }
 
 #[cfg(not(any(k12_lib, target_arch = "wasm32")))]
@@ -852,35 +1262,76 @@ fn main() {
             let lis = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|e| { eprintln!("PROXY_BIND:{e}"); std::process::exit(1); });
             eprintln!("[k12] zero-token proxy on http://127.0.0.1:{port} upstream={}", if up.is_empty() { "local-api12" } else { &up });
             for st in lis.incoming().flatten() {
-                let mut rd = std::io::BufReader::new(st.try_clone().unwrap());
-                let (mut rl, mut clen, mut hdrs) = (String::new(), 0usize, String::new());
-                if std::io::BufRead::read_line(&mut rd, &mut rl).unwrap_or(0) == 0 { continue; }
-                loop { hdrs.clear(); if std::io::BufRead::read_line(&mut rd, &mut hdrs).unwrap_or(0) == 0 || hdrs.trim().is_empty() { break; } if hdrs.to_ascii_lowercase().starts_with("content-length:") { clen = hdrs[15..].trim().parse().unwrap_or(0).min(1_048_576); } }
-                let mut body = vec![0u8; clen]; let _ = std::io::Read::read_exact(&mut rd, &mut body);
-                let (pts, bstr) = (rl.split_whitespace().collect::<Vec<_>>(), String::from_utf8_lossy(&body).to_string());
-                let (meth, path) = (*pts.first().unwrap_or(&"GET"), *pts.get(1).unwrap_or(&"/"));
-                let (st_c, xrt, resp_b) = if meth == "GET" && path == "/api/proxy/stats" {
-                    (200, "PROXY12", fab.call_grid("PROXY12", "status", &[]).map(|v| v.to_json()).unwrap_or_else(|_| "{\"ok\":false}".into()))
+                let _ = fab.refresh_if_stale();
+                let Ok(cl) = st.try_clone() else { continue };
+                let mut rd = std::io::BufReader::new(cl);
+                let Some((meth, path, headers, body)) = read_http_request(&mut rd) else { continue };
+                let bstr = String::from_utf8_lossy(&body).to_string();
+                let mut w = st;
+                let (st_c, ct, xrt, resp_b) = if meth == "GET" && path == "/api/proxy/stats" {
+                    let st_v = fab.call_grid("PROXY12", "status", &[]).ok();
+                    let pm_v = fab.call_grid("PROXY12", "promote-candidates", &[]).ok();
+                    let mut out_m = match st_v { Some(GridVal::Map(m)) => m.as_ref().clone(), _ => std::collections::BTreeMap::new() };
+                    if let Some(pm) = pm_v { out_m.insert("promote_candidates".into(), pm); }
+                    (200, "application/json", "PROXY12", GridVal::map(out_m).to_json())
+                } else if meth == "GET" && path == "/api/metrics/live" {
+                    (200, "application/json", "MET12", fab.call_grid("MET12", "live-metrics", &[]).map(|v| v.to_json()).unwrap_or_else(|_| "{\"ok\":false}".into()))
+                } else if meth == "POST" && path == "/api/agent/batch" {
+                    let req_v = crate::vm::json_parse(&bstr).unwrap_or(GridVal::Null);
+                    match fab.call_grid("A2A12", "batch-offload", &[req_v]) {
+                        Ok(GridVal::Map(m)) => {
+                            let code = m.get("status").map(|v| v.as_i64() as u16).unwrap_or(200);
+                            (code, "application/json", "A2A12", GridVal::Map(m).to_json())
+                        }
+                        Ok(o) => (200, "application/json", "A2A12", o.to_json()),
+                        Err(e) => (500, "application/json", "A2A12", format!("{{\"ok\":false,\"error\":{}}}", GridVal::Str(e).to_json())),
+                    }
+                } else if meth == "GET" && path == "/v1/models" {
+                    if !up.is_empty() && !crate::sandbox::is_sandboxed() {
+                        proxy_forward_curl(&up, &meth, &path, &headers, &[], false, w);
+                        continue;
+                    } else {
+                        let r = fab.call_grid("API12_V1", "handle", &[GridVal::Str(meth.into()), GridVal::Str(path.into()), GridVal::Str(bstr)]).ok();
+                        (200, "application/json", "API12_LOCAL", r.and_then(|v| match v { GridVal::Map(mm) => mm.get("body").map(|b| b.as_str_owned()), _ => None }).unwrap_or_default())
+                    }
                 } else if meth == "POST" && (path == "/v1/chat/completions" || path == "/v1/messages") {
-                    let msg = crate::vm::json_parse(&bstr).ok().and_then(|v| match v { GridVal::Map(m) => m.get("messages").and_then(|mv| match mv { GridVal::List(ls) => ls.last().and_then(|lm| match lm { GridVal::Map(mm) => mm.get("content").map(|c| c.as_str_owned()), _ => None }), _ => None }), _ => None }).unwrap_or_default();
-                    let ic = fab.call_grid("PROXY12", "try-intercept", &[GridVal::Str(msg)]).ok();
+                    let is_anth = path == "/v1/messages";
+                    let (msg, is_stream, skip_ic) = extract_proxy_prompt(&bstr);
+                    let ic = if !skip_ic && !msg.is_empty() {
+                        fab.call_grid("PROXY12", "try-intercept", &[GridVal::Str(msg.clone())]).ok()
+                    } else { None };
                     if let Some(GridVal::Map(im)) = ic.filter(|v| match v { GridVal::Map(mm) => mm.get("intercepted").map(|b| b.as_bool()).unwrap_or(false), _ => false }) {
                         let ans = im.get("answer").map(|v| v.as_str_owned()).unwrap_or_default();
                         let rt = im.get("route").map(|v| v.as_str_owned()).unwrap_or_else(|| "K12".into());
                         let sv = im.get("est_tokens_saved").map(|v| v.as_i64()).unwrap_or(0);
-                        let _ = fab.call_grid("PROXY12", "record-hit", &[GridVal::Str(rt.clone()), GridVal::Int(sv), GridVal::Bool(false)]);
-                        let jb = if path == "/v1/messages" { format!("{{\"id\":\"k12-p\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{{\"type\":\"text\",\"text\":{}}}],\"usage\":{{\"input_tokens\":0,\"output_tokens\":0}}}}", GridVal::Str(ans).to_json()) } else { format!("{{\"id\":\"k12-p\",\"object\":\"chat.completion\",\"choices\":[{{\"index\":0,\"message\":{{\"role\":\"assistant\",\"content\":{}}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":0,\"completion_tokens\":0,\"total_tokens\":0}}}}", GridVal::Str(ans).to_json()) };
-                        (200, "K12_ZERO_TOKEN", jb)
-                    } else if !up.is_empty() && !crate::sandbox::is_sandboxed() {
-                        let ub = match crate::host::host_http_fetch(&format!("{}{}", up.trim_end_matches('/'), path), Some(&bstr), Some(&mut fab)) { GridVal::Map(mm) => mm.get("body").map(|v| v.as_str_owned()).unwrap_or_default(), o => o.to_json() };
-                        (200, "UPSTREAM", ub)
+                        let _ = fab.call_grid("PROXY12", "record-hit", &[GridVal::Str(rt), GridVal::Int(sv), GridVal::Bool(false)]);
+                        if is_stream {
+                            (200, "text/event-stream", "K12_ZERO_TOKEN", format_k12_sse(is_anth, &ans))
+                        } else {
+                            let jb = if is_anth {
+                                format!("{{\"id\":\"k12-p\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{{\"type\":\"text\",\"text\":{}}}],\"stop_reason\":\"end_turn\",\"usage\":{{\"input_tokens\":0,\"output_tokens\":0}}}}", GridVal::Str(ans).to_json())
+                            } else {
+                                format!("{{\"id\":\"k12-p\",\"object\":\"chat.completion\",\"choices\":[{{\"index\":0,\"message\":{{\"role\":\"assistant\",\"content\":{}}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":0,\"completion_tokens\":0,\"total_tokens\":0}}}}", GridVal::Str(ans).to_json())
+                            };
+                            (200, "application/json", "K12_ZERO_TOKEN", jb)
+                        }
                     } else {
-                        let r = fab.call_grid("API12_V1", "handle", &[GridVal::Str(meth.into()), GridVal::Str(path.into()), GridVal::Str(bstr)]).ok();
-                        (200, "API12_LOCAL", r.and_then(|v| match v { GridVal::Map(mm) => mm.get("body").map(|b| b.as_str_owned()), _ => None }).unwrap_or_default())
+                        let _ = fab.call_grid("PROXY12", "record-hit", &[GridVal::Str("upstream_needed".into()), GridVal::Int(0), GridVal::Bool(false)]);
+                        if !skip_ic && !msg.is_empty() {
+                            let _ = fab.call_grid("PROXY12", "record-miss", &[GridVal::Str(msg), GridVal::Bool(false)]);
+                        }
+                        if !up.is_empty() && !crate::sandbox::is_sandboxed() {
+                            proxy_forward_curl(&up, &meth, &path, &headers, &body, is_stream, w);
+                            continue;
+                        } else {
+                            let r = fab.call_grid("API12_V1", "handle", &[GridVal::Str(meth.into()), GridVal::Str(path.into()), GridVal::Str(bstr)]).ok();
+                            (200, "application/json", "API12_LOCAL", r.and_then(|v| match v { GridVal::Map(mm) => mm.get("body").map(|b| b.as_str_owned()), _ => None }).unwrap_or_default())
+                        }
                     }
-                } else { (404, "NONE", "{\"ok\":false,\"error\":\"not_found\"}".into()) };
-                let mut w = st;
-                let _ = std::io::Write::write_all(&mut w, format!("HTTP/1.1 {st_c} OK\r\nContent-Type: application/json\r\nX-K12-Route: {xrt}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_b}", resp_b.len()).as_bytes());
+                } else { (404, "application/json", "NONE", "{\"ok\":false,\"error\":\"not_found\"}".into()) };
+                let cc = if ct == "text/event-stream" { "Cache-Control: no-cache\r\n" } else { "" };
+                let reason = match st_c { 200 => "OK", 400 => "Bad Request", 402 => "Payment Required", 404 => "Not Found", 500 => "Internal Server Error", _ => "OK" };
+                let _ = std::io::Write::write_all(&mut w, format!("HTTP/1.1 {st_c} {reason}\r\nContent-Type: {ct}\r\n{cc}X-K12-Route: {xrt}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_b}", resp_b.len()).as_bytes());
             }
         }
         "--try" => {
@@ -889,7 +1340,7 @@ fn main() {
             let _ = std::thread::available_parallelism();
             lock_sandbox_or_exit(true, false);
             let rep = fab.verify_all();
-            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.7.0\",\"grids\":{},\"passed\":{},\"failed\":{},\"sandbox\":{}}}",
+            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.8.0\",\"grids\":{},\"passed\":{},\"failed\":{},\"sandbox\":{}}}",
                 rep.ok, rep.grids, rep.passed, rep.failed, crate::sandbox::sandbox_status_json());
             println!();
             print_promote_guide();
@@ -989,19 +1440,97 @@ fn main() {
             }
         }
         "--verify-all" => {
-            let p = args.get(2).map(PathBuf::from).unwrap_or_else(default_cold_path);
-            let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let t0 = std::time::Instant::now();
+            let mut p_opt: Option<PathBuf> = None;
+            let mut profile = false;
+            let mut fast = false;
+            let mut do_rep = false;
+            for a in args.iter().skip(2) {
+                match a.as_str() {
+                    "--profile" => profile = true,
+                    "--fast" | "--no-reload" => fast = true,
+                    "--replicate" => do_rep = true,
+                    _ if p_opt.is_none() => p_opt = Some(PathBuf::from(a)),
+                    _ => {}
+                }
+            }
+            let p = p_opt.unwrap_or_else(default_cold_path);
+            let raw_disk = match fs::read(&p) { Ok(b) => b, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let disk_sha = crate::vm::sha256_bytes_hex(&raw_disk);
+            let mut fab = match GridFabric::load_fabric(&raw_disk) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
             let bc_grids = fab.grids.values().filter(|g| g.compiled).count();
-            let _ = std::thread::available_parallelism();
             lock_sandbox_or_exit(req_sandbox, false);
             let rep = fab.verify_all();
             let packed = fab.pack_fabric();
             let mut rel = match GridFabric::load_fabric(&packed) { Ok(r) => r, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
-            let rep2 = rel.verify_all();
-            let ok = rep.ok && rep2.ok;
-            println!("{{\"ok\":{},\"runtime\":\"k12-pure-v3.7.0\",\"k12f_ver\":6,\"grids\":{},\"compiled_bytecode_grids\":{bc_grids},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{},\"reloaded_failed\":{},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"source_lexicon\":{},\"word_lexicon\":{}}}",
-                ok, rep.grids, fab.blobs.len(), rep.passed, rep.failed, rep2.passed, rep2.failed, rep.raw_total_bytes, rep.max_capsule_bytes, packed.len(), fab.lexicon.stats_val().to_json(), fab.word_lexicon.stats_val().to_json());
-            if !ok { eprintln!("FAILURES: {:?} {:?}", rep.failures, rep2.failures); std::process::exit(1); }
+            let (rel_ok, rel_passed, rel_failed, rel_failures) = if fast {
+                (true, rep.passed, 0usize, Vec::new())
+            } else {
+                let r2 = rel.verify_all();
+                (r2.ok, r2.passed, r2.failed, r2.failures)
+            };
+            let ok = rep.ok && rel_ok;
+            let elapsed_ms = t0.elapsed().as_millis() as u64;
+            let rep_json = if ok && do_rep {
+                replicate_cold_native(&p, Some(&disk_sha))
+            } else {
+                "null".to_string()
+            };
+            let prof_frag = if profile {
+                format!(",\"slowest_ms\":{}", timings_top_json(&rep.timings_ms, 15))
+            } else {
+                String::new()
+            };
+            println!("{{\"ok\":{ok},\"runtime\":\"k12-pure-v3.8.0\",\"k12f_ver\":6,\"grids\":{},\"compiled_bytecode_grids\":{bc_grids},\"blobs\":{},\"passed\":{},\"failed\":{},\"reloaded_passed\":{rel_passed},\"reloaded_failed\":{rel_failed},\"reload_tests_skipped\":{fast},\"raw_total_bytes\":{},\"max_capsule_bytes\":{},\"k12f_bytes\":{},\"elapsed_ms\":{elapsed_ms},\"sha256\":\"{disk_sha}\",\"replicated\":{rep_json}{prof_frag},\"source_lexicon\":{},\"word_lexicon\":{}}}",
+                rep.grids, fab.blobs.len(), rep.passed, rep.failed, rep.raw_total_bytes, rep.max_capsule_bytes, packed.len(), fab.lexicon.stats_val().to_json(), fab.word_lexicon.stats_val().to_json());
+            if !ok { eprintln!("FAILURES: {:?} {:?}", rep.failures, rel_failures); std::process::exit(1); }
+        }
+        "--verify-dirty" => {
+            let t0 = std::time::Instant::now();
+            let mut csv_opt: Option<String> = None;
+            let mut base_opt: Option<PathBuf> = None;
+            let mut cold_opt: Option<PathBuf> = None;
+            let mut profile = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--diff" if i + 1 < args.len() => { base_opt = Some(PathBuf::from(&args[i + 1])); i += 2; }
+                    "--profile" => { profile = true; i += 1; }
+                    s if base_opt.is_none() && csv_opt.is_none() => { csv_opt = Some(s.to_string()); i += 1; }
+                    s if cold_opt.is_none() => { cold_opt = Some(PathBuf::from(s)); i += 1; }
+                    _ => { i += 1; }
+                }
+            }
+            if csv_opt.is_none() && base_opt.is_none() {
+                eprintln!("Usage: k12_pure --verify-dirty <CSV|--diff base_cold> [cold] [--profile]");
+                std::process::exit(2);
+            }
+            let p = cold_opt.unwrap_or_else(default_cold_path);
+            let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let changed: Vec<String> = if let Some(base_p) = base_opt.as_deref() {
+                match compute_dirty_grids(&fab, base_p) { Ok(v) => v, Err(e) => { eprintln!("{e}"); std::process::exit(1); } }
+            } else {
+                csv_opt.unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+            };
+            if changed.is_empty() {
+                let packed = fab.pack_fabric();
+                if let Err(e) = GridFabric::load_fabric(&packed) { eprintln!("{e}"); std::process::exit(1); }
+                println!("{{\"ok\":true,\"changed\":0,\"affected_count\":0,\"grids\":0,\"passed\":0,\"failed\":0,\"elapsed_ms\":{}}}", t0.elapsed().as_millis());
+                return;
+            }
+            let affected = expand_affected_grids(&mut fab, &changed);
+            let rep = fab.verify_grids(&affected);
+            let packed = fab.pack_fabric();
+            if let Err(e) = GridFabric::load_fabric(&packed) { eprintln!("{e}"); std::process::exit(1); }
+            let fj: Vec<String> = rep.failures.iter().map(|s| GridVal::Str(s.clone()).to_json()).collect();
+            let prof_frag = if profile {
+                format!(",\"slowest_ms\":{}", timings_top_json(&rep.timings_ms, 15))
+            } else {
+                String::new()
+            };
+            println!("{{\"ok\":{},\"changed\":{},\"affected_count\":{},\"grids\":{},\"passed\":{},\"failed\":{},\"elapsed_ms\":{}{prof_frag},\"failures\":[{}]}}",
+                rep.ok, changed.len(), affected.len(), rep.grids, rep.passed, rep.failed, t0.elapsed().as_millis(), fj.join(","));
+            if !rep.ok { std::process::exit(1); }
         }
         "--verify-grids" => {
             let Some(csv) = args.get(2) else { eprintln!("Usage: k12_pure --verify-grids <CSV> [cold]"); std::process::exit(2); };
@@ -1047,9 +1576,296 @@ fn main() {
             let raw = match fs::read(fpath) { Ok(b) => b, Err(e) => { eprintln!("BLOB_READ_ERR: {e}"); std::process::exit(1); } };
             if raw.len() > 12288 { eprintln!("BLOB_ERR: {} > 12288 B", raw.len()); std::process::exit(1); }
             let sz = raw.len();
-            fab.blobs.insert(id.clone(), raw);
+            fab.blobs.insert(id.clone(), std::sync::Arc::new(raw));
             if let Err(e) = fab.save_cold(&p) { eprintln!("SAVE_ERR: {e}"); std::process::exit(1); }
             println!("{{\"ok\":true,\"id\":\"{id}\",\"bytes\":{sz}}}");
+        }
+        "--blob-pack-shards" => {
+            let (Some(prefix), Some(fpath)) = (args.get(2), args.get(3)) else { eprintln!("Usage: k12_pure --blob-pack-shards <PREFIX> <FILE> [cold]"); std::process::exit(2); };
+            let p = args.get(4).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            let raw = match fs::read(fpath) { Ok(b) => b, Err(e) => { eprintln!("BLOB_READ_ERR: {e}"); std::process::exit(1); } };
+            let pfx_us = format!("{prefix}_");
+            fab.blobs.retain(|k, _| !k.starts_with(&pfx_us));
+            let mut shards = 0usize;
+            let mut max_shard = 0usize;
+            for (idx, chunk) in raw.chunks(12_000).enumerate() {
+                max_shard = max_shard.max(chunk.len());
+                fab.blobs.insert(format!("{prefix}_{idx:03}"), std::sync::Arc::new(chunk.to_vec()));
+                shards += 1;
+            }
+            if let Err(e) = fab.save_cold(&p) { eprintln!("SAVE_ERR: {e}"); std::process::exit(1); }
+            println!("{{\"ok\":true,\"prefix\":\"{prefix}\",\"shards\":{shards},\"total_bytes\":{},\"max_shard_bytes\":{max_shard}}}", raw.len());
+        }
+        "--self-rebuild" => {
+            let mut zero_ort = false;
+            let mut both = false;
+            let mut opt_opt: Option<String> = None;
+            let mut lto_opt: Option<String> = None;
+            let mut out_opt: Option<PathBuf> = None;
+            let mut out_dir_opt: Option<PathBuf> = None;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--zero-ort" => { zero_ort = true; i += 1; }
+                    "--both" => { both = true; i += 1; }
+                    "--opt" if i + 1 < args.len() => {
+                        let v = args[i + 1].as_str();
+                        if v == "z" || v == "s" || v == "3" || v == "2" { opt_opt = Some(v.to_string()); }
+                        else { eprintln!("SELF_REBUILD_ERR: bad --opt {v}"); std::process::exit(2); }
+                        i += 2;
+                    }
+                    "--lto" if i + 1 < args.len() => {
+                        let v = args[i + 1].as_str();
+                        if v == "fat" || v == "thin" || v == "off" { lto_opt = Some(v.to_string()); }
+                        else { eprintln!("SELF_REBUILD_ERR: bad --lto {v}"); std::process::exit(2); }
+                        i += 2;
+                    }
+                    "--out" if i + 1 < args.len() => { out_opt = Some(PathBuf::from(&args[i + 1])); i += 2; }
+                    "--out-dir" if i + 1 < args.len() => { out_dir_opt = Some(PathBuf::from(&args[i + 1])); i += 2; }
+                    _ => { i += 1; }
+                }
+            }
+            let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
+            let src_cands = [
+                PathBuf::from("src/main.rs"),
+                exe_dir.join("../../src/main.rs"),
+                PathBuf::from("/opt/k12-pure/src/main.rs"),
+            ];
+            let Some(src_path) = src_cands.iter().find(|p| p.exists()).cloned() else {
+                eprintln!("SELF_REBUILD_ERR: src/main.rs not found");
+                std::process::exit(1);
+            };
+            if both {
+                let t0 = std::time::Instant::now();
+                let dir = out_dir_opt.unwrap_or_else(|| exe_dir.clone());
+                let p_full = dir.join("k12_pure");
+                let p_zort = dir.join("k12_pure_zero_ort");
+                let z_opt = if cfg!(target_os = "macos") { "z" } else { "s" };
+                let (r_full, r_zort) = std::thread::scope(|s| {
+                    let sp = &src_path;
+                    let pf = &p_full;
+                    let pz = &p_zort;
+                    let hf = s.spawn(move || run_rustc_rebuild(sp, pf, false, "s", "thin"));
+                    let hz = s.spawn(move || run_rustc_rebuild(sp, pz, true, z_opt, "fat"));
+                    (
+                        hf.join().unwrap_or_else(|_| Err("full_rebuild_panic".into())),
+                        hz.join().unwrap_or_else(|_| Err("zort_rebuild_panic".into())),
+                    )
+                });
+                let (f_sz, f_ms) = match r_full { Ok(v) => v, Err(e) => { eprintln!("SELF_REBUILD_ERR full: {e}"); std::process::exit(1); } };
+                let (z_sz, z_ms) = match r_zort { Ok(v) => v, Err(e) => { eprintln!("SELF_REBUILD_ERR zero_ort: {e}"); std::process::exit(1); } };
+                println!(
+                    "{{\"ok\":true,\"both\":true,\"elapsed_ms\":{},\"full\":{{\"path\":\"{}\",\"bytes\":{f_sz},\"lto\":\"thin\",\"opt\":\"s\",\"elapsed_ms\":{f_ms}}},\"zero_ort\":{{\"path\":\"{}\",\"bytes\":{z_sz},\"lto\":\"fat\",\"opt\":\"{z_opt}\",\"elapsed_ms\":{z_ms},\"under_1mb\":{}}}}}",
+                    t0.elapsed().as_millis(),
+                    p_full.display().to_string().replace('\\', "\\\\").replace('"', "\\\""),
+                    p_zort.display().to_string().replace('\\', "\\\\").replace('"', "\\\""),
+                    z_sz < 1_048_576
+                );
+            } else {
+                let opt_lvl = opt_opt.unwrap_or_else(|| "s".to_string());
+                let lto = lto_opt.unwrap_or_else(|| if zero_ort { "fat".to_string() } else { "thin".to_string() });
+                let out_path = out_opt.unwrap_or_else(|| exe_dir.join(if zero_ort { "k12_pure_zero_ort" } else { "k12_pure" }));
+                match run_rustc_rebuild(&src_path, &out_path, zero_ort, &opt_lvl, &lto) {
+                    Ok((sz, ms)) => println!(
+                        "{{\"ok\":true,\"zero_ort\":{zero_ort},\"opt\":\"{opt_lvl}\",\"lto\":\"{lto}\",\"elapsed_ms\":{ms},\"path\":\"{}\",\"bytes\":{sz},\"under_1mb\":{}}}",
+                        out_path.display().to_string().replace('\\', "\\\\").replace('"', "\\\""),
+                        sz < 1_048_576
+                    ),
+                    Err(e) => { eprintln!("SELF_REBUILD_ERR: {e}"); std::process::exit(1); }
+                }
+            }
+        }
+        "--daemon" => {
+            let mut cold = default_cold_path();
+            let mut interval_s: u64 = 300;
+            let mut once = false;
+            let mut persist = true;
+            let mut do_rep = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--cold" if i + 1 < args.len() => { cold = PathBuf::from(&args[i + 1]); i += 2; }
+                    "--interval" if i + 1 < args.len() => { interval_s = args[i + 1].parse().unwrap_or(300).max(5); i += 2; }
+                    "--once" => { once = true; i += 1; }
+                    "--dry-run" => { persist = false; i += 1; }
+                    "--persist" => { persist = true; i += 1; }
+                    "--replicate" => { do_rep = true; i += 1; }
+                    _ => { i += 1; }
+                }
+            }
+            let mut fab = match GridFabric::open_cold(&cold) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            lock_sandbox_or_exit(req_sandbox, false);
+            let mut tick_n: u64 = 0;
+            loop {
+                tick_n += 1;
+                let _ = fab.refresh_if_stale();
+                let res = fab.call_grid("OPT12", "tick", &[GridVal::Bool(persist)]);
+                match res {
+                    Ok(v) => {
+                        let ok = match &v { GridVal::Map(m) => m.get("ok").map(|x| x.as_bool()).unwrap_or(false), _ => false };
+                        let rep_json = if ok && persist && do_rep {
+                            replicate_cold_native(&cold, None)
+                        } else {
+                            "null".to_string()
+                        };
+                        println!("{{\"daemon\":true,\"tick\":{tick_n},\"ok\":{ok},\"replicated\":{rep_json},\"result\":{}}}", v.to_json());
+                        let _ = std::io::stdout().flush();
+                        if once { std::process::exit(if ok { 0 } else { 1 }); }
+                    }
+                    Err(e) => {
+                        eprintln!("{{\"daemon\":true,\"tick\":{tick_n},\"ok\":false,\"error\":\"{}\"}}", e.replace('"', "\\\""));
+                        if once { std::process::exit(1); }
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs(interval_s));
+            }
+        }
+        "--replicate" => {
+            let mut cold_opt: Option<PathBuf> = None;
+            let mut verified_sha: Option<String> = None;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--verified-sha" if i + 1 < args.len() => { verified_sha = Some(args[i + 1].clone()); i += 2; }
+                    s if cold_opt.is_none() => { cold_opt = Some(PathBuf::from(s)); i += 1; }
+                    _ => { i += 1; }
+                }
+            }
+            let cold = cold_opt.unwrap_or_else(default_cold_path);
+            let j = replicate_cold_native(&cold, verified_sha.as_deref());
+            println!("{j}");
+            if !j.contains("\"ok\":true") { std::process::exit(1); }
+        }
+        "--ship" => {
+            let t_all = std::time::Instant::now();
+            let mut cold = default_cold_path();
+            let mut base_opt: Option<PathBuf> = None;
+            let mut vps_opt: Option<String> = None;
+            let mut force_full = false;
+            let mut rebuild_vps = false;
+            let mut profile = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--cold" if i + 1 < args.len() => { cold = PathBuf::from(&args[i + 1]); i += 2; }
+                    "--base" if i + 1 < args.len() => { base_opt = Some(PathBuf::from(&args[i + 1])); i += 2; }
+                    "--vps" if i + 1 < args.len() => { vps_opt = Some(args[i + 1].clone()); i += 2; }
+                    "--full" => { force_full = true; i += 1; }
+                    "--rebuild-vps" => { rebuild_vps = true; i += 1; }
+                    "--profile" => { profile = true; i += 1; }
+                    _ => { i += 1; }
+                }
+            }
+            if base_opt.is_none() && !force_full {
+                if let Ok(home) = std::env::var("HOME") {
+                    let cand = PathBuf::from(home).join("k12/k12_cold.k12f");
+                    if cand.exists() && fs::canonicalize(&cand).ok() != fs::canonicalize(&cold).ok() {
+                        base_opt = Some(cand);
+                    }
+                }
+            }
+            let raw = match fs::read(&cold) { Ok(b) => b, Err(e) => { eprintln!("{{\"ok\":false,\"error\":\"read:{e}\"}}"); std::process::exit(1); } };
+            let sha = crate::vm::sha256_bytes_hex(&raw);
+            let mut fab = match GridFabric::load_fabric(&raw) { Ok(f) => f, Err(e) => { eprintln!("{{\"ok\":false,\"error\":\"load:{e}\"}}"); std::process::exit(1); } };
+            lock_sandbox_or_exit(req_sandbox, false);
+            let tv = std::time::Instant::now();
+            let (mode, passed, failed, slowest_json, ok_v, failures) = if !force_full && base_opt.as_ref().map(|p| p.exists()).unwrap_or(false) {
+                let bp = base_opt.as_ref().unwrap();
+                let changed = match compute_dirty_grids(&fab, bp) { Ok(v) => v, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+                if changed.is_empty() {
+                    let packed = fab.pack_fabric();
+                    if let Err(e) = GridFabric::load_fabric(&packed) { eprintln!("{e}"); std::process::exit(1); }
+                    ("dirty", 0usize, 0usize, "[]".to_string(), true, Vec::new())
+                } else {
+                    let affected = expand_affected_grids(&mut fab, &changed);
+                    let rep = fab.verify_grids(&affected);
+                    let packed = fab.pack_fabric();
+                    if let Err(e) = GridFabric::load_fabric(&packed) { eprintln!("{e}"); std::process::exit(1); }
+                    ("dirty", rep.passed, rep.failed, timings_top_json(&rep.timings_ms, 15), rep.ok, rep.failures)
+                }
+            } else {
+                let rep = fab.verify_all();
+                let packed = fab.pack_fabric();
+                let mut rel = match GridFabric::load_fabric(&packed) { Ok(r) => r, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+                let r2 = rel.verify_all();
+                let mut fl = rep.failures;
+                fl.extend(r2.failures);
+                ("full", rep.passed, rep.failed + r2.failed, timings_top_json(&rep.timings_ms, 15), rep.ok && r2.ok, fl)
+            };
+            let verify_ms = tv.elapsed().as_millis() as u64;
+            if !ok_v {
+                eprintln!("{{\"ok\":false,\"stage\":\"verify\",\"mode\":\"{mode}\",\"failed\":{failed},\"failures\":{:?}}}", failures);
+                std::process::exit(1);
+            }
+            let tr = std::time::Instant::now();
+            let rep_json = replicate_cold_native(&cold, Some(&sha));
+            let replicate_ms = tr.elapsed().as_millis() as u64;
+            let mut vps_ms = 0u64;
+            let mut vps_json = "null".to_string();
+            if let Some(host) = vps_opt {
+                let tp = std::time::Instant::now();
+                let cold_dst = format!("{host}:/opt/k12-pure/k12_cold.k12f.new");
+                let st_c = std::process::Command::new("scp").arg("-q").arg(&cold).arg(&cold_dst).status();
+                if !st_c.map(|s| s.success()).unwrap_or(false) {
+                    eprintln!("{{\"ok\":false,\"stage\":\"scp_cold\"}}");
+                    std::process::exit(1);
+                }
+                if rebuild_vps {
+                    let mut rs_files = Vec::new();
+                    if let Ok(rd) = fs::read_dir("src") {
+                        for e in rd.flatten() {
+                            let ep = e.path();
+                            if ep.extension().and_then(|x| x.to_str()) == Some("rs") { rs_files.push(ep); }
+                        }
+                    }
+                    rs_files.sort();
+                    if !rs_files.is_empty() {
+                        let mut sc = std::process::Command::new("scp");
+                        sc.arg("-q");
+                        for rf in &rs_files { sc.arg(rf); }
+                        sc.arg(format!("{host}:/opt/k12-pure/src/"));
+                        if !sc.status().map(|s| s.success()).unwrap_or(false) {
+                            eprintln!("{{\"ok\":false,\"stage\":\"scp_src\"}}");
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                let remote_cmd = if rebuild_vps {
+                    "cd /opt/k12-pure && ./k12_pure --self-rebuild --both --out-dir /opt/k12-pure && mv /opt/k12-pure/k12_cold.k12f.new /opt/k12-pure/k12_cold.k12f && systemctl restart k12-pure.service && sleep 1 && systemctl is-active k12-pure.service && sha256sum /opt/k12-pure/k12_cold.k12f | awk '{print $1}'"
+                } else {
+                    "cd /opt/k12-pure && mv /opt/k12-pure/k12_cold.k12f.new /opt/k12-pure/k12_cold.k12f && systemctl restart k12-pure.service && sleep 1 && systemctl is-active k12-pure.service && sha256sum /opt/k12-pure/k12_cold.k12f | awk '{print $1}'"
+                };
+                let out = std::process::Command::new("ssh").arg(&host).arg(remote_cmd).output();
+                match out {
+                    Ok(o) if o.status.success() => {
+                        let so = String::from_utf8_lossy(&o.stdout);
+                        let lines: Vec<&str> = so.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+                        let active = lines.iter().any(|l| *l == "active");
+                        let rsha = lines.last().copied().unwrap_or("");
+                        let sha_ok = rsha == sha;
+                        vps_ms = tp.elapsed().as_millis() as u64;
+                        vps_json = format!("{{\"ok\":{},\"active\":{active},\"sha_match\":{sha_ok},\"remote_sha256\":\"{rsha}\"}}", active && sha_ok);
+                        if !(active && sha_ok) {
+                            eprintln!("{{\"ok\":false,\"stage\":\"vps_verify\",\"vps\":{vps_json}}}");
+                            std::process::exit(1);
+                        }
+                    }
+                    Ok(o) => {
+                        eprintln!("{{\"ok\":false,\"stage\":\"vps_cmd\",\"stderr\":\"{}\"}}", String::from_utf8_lossy(&o.stderr).replace('"', "\\\"").replace('\n', " "));
+                        std::process::exit(1);
+                    }
+                    Err(e) => {
+                        eprintln!("{{\"ok\":false,\"stage\":\"ssh\",\"error\":\"{e}\"}}");
+                        std::process::exit(1);
+                    }
+                }
+            }
+            let prof_frag = if profile { format!(",\"slowest_ms\":{slowest_json}") } else { String::new() };
+            println!(
+                "{{\"ok\":true,\"mode\":\"{mode}\",\"passed\":{passed},\"failed\":{failed},\"sha256\":\"{sha}\",\"verify_ms\":{verify_ms},\"replicate_ms\":{replicate_ms},\"vps_ms\":{vps_ms},\"total_ms\":{}{prof_frag},\"replicated\":{rep_json},\"vps\":{vps_json}}}",
+                t_all.elapsed().as_millis()
+            );
         }
         "--chat" => {
             let mut cold = default_cold_path();
@@ -1194,17 +2010,113 @@ fn main() {
         }
         "--voice-stt" => {
             let mut cold = default_cold_path();
+            let mut fmt = String::from("json");
+            let mut engine = String::from("auto");
+            let mut out_path: Option<PathBuf> = None;
             let mut pos_args = Vec::new();
             let mut i = 2;
             while i < args.len() {
                 if args[i] == "--cold" && i + 1 < args.len() { cold = PathBuf::from(&args[i+1]); i += 2; continue; }
+                if args[i] == "--format" && i + 1 < args.len() { fmt = args[i+1].to_lowercase(); i += 2; continue; }
+                if args[i] == "--engine" && i + 1 < args.len() { engine = args[i+1].to_lowercase(); i += 2; continue; }
+                if args[i] == "--out" && i + 1 < args.len() { out_path = Some(PathBuf::from(&args[i+1])); i += 2; continue; }
                 pos_args.push(args[i].clone()); i += 1;
             }
-            let Some(fpath) = pos_args.first() else { eprintln!("Usage: k12_pure --voice-stt <wav_path> [--cold <file>]"); std::process::exit(2); };
+            let Some(fpath) = pos_args.first() else { eprintln!("Usage: k12_pure --voice-stt <path_or_url> [--engine micro|parakeet|auto] [--format json|srt|vtt|md] [--out <file>] [--cold <file>]"); std::process::exit(2); };
             let mut fab = match GridFabric::open_cold(&cold) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
-            match crate::voice::transcribe_wav_file(Path::new(fpath), &mut fab) {
-                Ok(txt) => println!("{{\"ok\":true,\"transcript\":{}}}", GridVal::Str(txt).to_json()),
+            match crate::voice::transcribe_media_with_engine(fpath, &engine, &mut fab) {
+                Ok((res, used_eng)) => {
+                    let segs_gv = GridVal::list(res.segments.iter().map(|s| s.to_grid_val()).collect());
+                    let rendered = match fmt.as_str() {
+                        "srt" => fab.call_grid("VC12", "format-srt", &[segs_gv]).map(|v| v.as_str_owned()),
+                        "vtt" => fab.call_grid("VC12", "format-vtt", &[segs_gv]).map(|v| v.as_str_owned()),
+                        "md" => {
+                            let title = Path::new(fpath).file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| fpath.clone());
+                            fab.call_grid("VC12", "format-md", &[GridVal::Str(title), segs_gv]).map(|v| v.as_str_owned())
+                        }
+                        _ => {
+                            let mut m = std::collections::BTreeMap::new();
+                            m.insert("ok".into(), GridVal::Bool(true));
+                            m.insert("engine".into(), GridVal::Str(used_eng.into()));
+                            m.insert("zero_ort".into(), GridVal::Bool(used_eng == "k12_micro_asr_v1_zero_ort"));
+                            m.insert("transcript".into(), GridVal::Str(res.text));
+                            m.insert("raw_transcript".into(), GridVal::Str(res.raw_text));
+                            m.insert("segments".into(), segs_gv);
+                            m.insert("audio_sec".into(), GridVal::Float(res.audio_sec));
+                            m.insert("elapsed_ms".into(), GridVal::Int(res.elapsed_ms));
+                            m.insert("rtf_x".into(), GridVal::Float(res.rtf_x));
+                            m.insert("chunks".into(), GridVal::Int(res.chunks as i64));
+                            Ok(GridVal::map(m).to_json())
+                        }
+                    };
+                    match rendered {
+                        Ok(txt) => {
+                            if let Some(op) = out_path {
+                                if let Err(e) = fs::write(&op, &txt) { eprintln!("VOICE_STT_WRITE_ERR: {e}"); std::process::exit(1); }
+                                println!("{{\"ok\":true,\"out\":{},\"bytes\":{},\"engine\":{},\"rtf_x\":{},\"audio_sec\":{}}}", GridVal::Str(op.to_string_lossy().to_string()).to_json(), txt.len(), GridVal::Str(used_eng.into()).to_json(), res.rtf_x, res.audio_sec);
+                            } else {
+                                println!("{txt}");
+                            }
+                        }
+                        Err(e) => { eprintln!("VOICE_STT_FMT_ERR: {e}"); std::process::exit(1); }
+                    }
+                }
                 Err(e) => { eprintln!("VOICE_STT_ERR: {e}"); std::process::exit(1); }
+            }
+        }
+        "--media-probe" => {
+            let Some(fpath) = args.get(2) else {
+                eprintln!("Usage: k12_pure --media-probe <file>");
+                std::process::exit(2);
+            };
+            match crate::voice::probe_media_container(Path::new(fpath)) {
+                Ok(js) => println!("{js}"),
+                Err(e) => { eprintln!("MEDIA_PROBE_ERR: {e}"); std::process::exit(1); }
+            }
+        }
+        "--media-trim" => {
+            let (Some(in_p), Some(out_p), Some(st_s), Some(du_s)) = (args.get(2), args.get(3), args.get(4), args.get(5)) else {
+                eprintln!("Usage: k12_pure --media-trim <in> <out> <start_s> <dur_s>");
+                std::process::exit(2);
+            };
+            let start_s: f64 = st_s.parse::<f64>().unwrap_or(0.0).max(0.0);
+            let dur_s: f64 = du_s.parse::<f64>().unwrap_or(0.0).max(0.0);
+            match crate::voice::trim_media_lossless(Path::new(in_p), Path::new(out_p), start_s, dur_s) {
+                Ok(js) => println!("{js}"),
+                Err(e) => { eprintln!("MEDIA_TRIM_ERR: {e}"); std::process::exit(1); }
+            }
+        }
+        "--gpu-bench" => {
+            #[cfg(target_os = "macos")]
+            println!("{}", crate::metal::gpu_bench());
+            #[cfg(not(target_os = "macos"))]
+            println!("{{\"ok\":false,\"error\":\"metal_macos_only\"}}");
+        }
+        "--voice-tts" => {
+            let mut cold = default_cold_path();
+            let mut out_path: Option<PathBuf> = None;
+            let mut parts = Vec::new();
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--cold" && i + 1 < args.len() { cold = PathBuf::from(&args[i + 1]); i += 2; continue; }
+                if args[i] == "--out" && i + 1 < args.len() { out_path = Some(PathBuf::from(&args[i + 1])); i += 2; continue; }
+                parts.push(args[i].clone()); i += 1;
+            }
+            if parts.is_empty() { eprintln!("Usage: k12_pure --voice-tts <text> [--out <file.wav>] [--cold <file>]"); std::process::exit(2); }
+            let text = parts.join(" ");
+            let mut fab = match GridFabric::open_cold(&cold) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
+            lock_sandbox_or_exit(req_sandbox, false);
+            match crate::voice::synthesize_micro_tts_wav(&text, &mut fab) {
+                Ok((wav, audio_sec, elapsed_ms, rtf_x)) => {
+                    let out_s = if let Some(ref op) = out_path {
+                        if let Err(e) = fs::write(op, &wav) { eprintln!("VOICE_TTS_WRITE_ERR: {e}"); std::process::exit(1); }
+                        GridVal::Str(op.to_string_lossy().to_string()).to_json()
+                    } else {
+                        "null".to_string()
+                    };
+                    println!("{{\"ok\":true,\"engine\":\"k12_micro_tts_v1_zero_ort\",\"zero_ort\":true,\"audio_sec\":{audio_sec},\"elapsed_ms\":{elapsed_ms},\"rtf_x\":{rtf_x},\"wav_bytes\":{},\"out\":{out_s}}}", wav.len());
+                }
+                Err(e) => { eprintln!("VOICE_TTS_ERR: {e}"); std::process::exit(1); }
             }
         }
         "--mesh-worker" => {
@@ -1377,6 +2289,10 @@ fn main() {
             let unsafe_nl = args.iter().any(|a| a == "--unsafe-no-lease")
                 || std::env::var("K12_UNSAFE_NO_LEASE").ok().as_deref() == Some("1");
             let p = args.iter().skip(2).find(|a| !a.starts_with('-')).map(PathBuf::from).unwrap_or_else(default_cold_path);
+            #[cfg(unix)]
+            let exe_path = std::env::current_exe().ok();
+            #[cfg(unix)]
+            let boot_exe_sig = exe_path.as_deref().and_then(exe_file_sig);
             let mut fab = match GridFabric::open_cold(&p) { Ok(f) => f, Err(e) => { eprintln!("{e}"); std::process::exit(1); } };
             if unsafe_nl {
                 if let Some(mc) = fab.grids.get_mut("MC12") {
@@ -1386,10 +2302,44 @@ fn main() {
             }
             lock_sandbox_or_exit(req_sandbox, false);
             let stdin = std::io::stdin();
-            let mut stdout = std::io::stdout();
-            for line_res in stdin.lock().lines() {
-                let Ok(line) = line_res else { break };
-                if line.trim().is_empty() { continue; }
+            let stdout = std::sync::Arc::new(std::sync::Mutex::new(std::io::stdout()));
+            let initialized = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            #[cfg(unix)]
+            let last_sig = std::sync::Arc::new(std::sync::Mutex::new(exe_file_sig(&p)));
+            #[cfg(unix)]
+            let emit_if_sig_changed = |path: &std::path::Path,
+                                       last: &std::sync::Arc<std::sync::Mutex<Option<(u64, u128, u64)>>>,
+                                       init: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+                                       out: &std::sync::Arc<std::sync::Mutex<std::io::Stdout>>| {
+                if !init.load(std::sync::atomic::Ordering::Relaxed) { return; }
+                let Some(cur) = exe_file_sig(path) else { return; };
+                if cur.2 == 0 { return; }
+                let changed = {
+                    let Ok(mut guard) = last.lock() else { return; };
+                    if *guard != Some(cur) { *guard = Some(cur); true } else { false }
+                };
+                if changed {
+                    if let Ok(mut w) = out.lock() {
+                        let _ = w.write_all(MCP_LIST_CHANGED_NOTE.as_bytes());
+                        let _ = w.flush();
+                    }
+                }
+            };
+            #[cfg(unix)]
+            if !crate::sandbox::is_ephemeral() {
+                let w_path = p.clone();
+                let w_last = std::sync::Arc::clone(&last_sig);
+                let w_init = std::sync::Arc::clone(&initialized);
+                let w_out = std::sync::Arc::clone(&stdout);
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                    emit_if_sig_changed(&w_path, &w_last, &w_init, &w_out);
+                });
+            }
+            let dispatch_line = |fab: &mut GridFabric, out: &std::sync::Arc<std::sync::Mutex<std::io::Stdout>>, line: String| {
+                if line.contains("\"initialize\"") {
+                    initialized.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
                 if let Err(e) = fab.refresh_if_stale() { eprintln!("RELOAD_ERR: {e}"); }
                 if unsafe_nl {
                     if let Some(mc) = fab.grids.get_mut("MC12") {
@@ -1399,11 +2349,30 @@ fn main() {
                 if let Ok(v) = fab.call_grid("MC12", "handle-rpc", &[GridVal::Str(line)]) {
                     let s = v.as_str_owned();
                     if !s.is_empty() && s != "null" {
-                        let _ = stdout.write_all(s.as_bytes());
-                        let _ = stdout.write_all(b"\n");
-                        let _ = stdout.flush();
+                        if let Ok(mut w) = out.lock() {
+                            let _ = w.write_all(s.as_bytes());
+                            let _ = w.write_all(b"\n");
+                            let _ = w.flush();
+                        }
                     }
                 }
+                #[cfg(unix)]
+                emit_if_sig_changed(&p, &last_sig, &initialized, out);
+            };
+            if let Ok(pending) = std::env::var("K12_MCP_PENDING_LINE") {
+                std::env::remove_var("K12_MCP_PENDING_LINE");
+                if !pending.trim().is_empty() {
+                    dispatch_line(&mut fab, &stdout, pending);
+                }
+            }
+            for line_res in stdin.lock().lines() {
+                let Ok(line) = line_res else { break };
+                if line.trim().is_empty() { continue; }
+                #[cfg(unix)]
+                if let Some(ref ep) = exe_path {
+                    maybe_self_exec_mcp(ep, boot_exe_sig, &line);
+                }
+                dispatch_line(&mut fab, &stdout, line);
             }
         }
         "--serve" => {
@@ -1669,6 +2638,258 @@ mod tests {
         let rel = GridFabric::open_cold(&path).unwrap();
         assert!(rel.grids.get("DEL1").is_none(), "deleted grid must not persist in K12F v2");
         let _ = fs::remove_file(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mcp_list_changed_notification_json_valid() {
+        let parsed = crate::vm::json_parse(crate::MCP_LIST_CHANGED_NOTE.trim()).expect("valid JSON");
+        let GridVal::Map(m) = parsed else { panic!("expected map"); };
+        assert_eq!(m.get("jsonrpc").unwrap().as_str_owned(), "2.0");
+        assert_eq!(m.get("method").unwrap().as_str_owned(), "notifications/tools/list_changed");
+    }
+
+    #[test]
+    fn stt_chunk_windows_and_wav_header() {
+        let one = crate::voice::build_chunk_windows(20 * 16_000);
+        assert_eq!(one, vec![(0, 20 * 16_000, 0, 0)]);
+        let multi = crate::voice::build_chunk_windows(65 * 16_000);
+        assert_eq!(multi.len(), 3);
+        assert_eq!(multi[0].2, 0); assert_eq!(multi[0].3, 12);
+        assert_eq!(multi[1].2, 12); assert_eq!(multi[1].3, 12);
+        assert_eq!(multi[2].2, 12); assert_eq!(multi[2].3, 0);
+        let mut hdr = vec![0u8; 44];
+        hdr[0..4].copy_from_slice(b"RIFF");
+        hdr[8..12].copy_from_slice(b"WAVE");
+        hdr[22..24].copy_from_slice(&1u16.to_le_bytes());
+        hdr[24..28].copy_from_slice(&16_000u32.to_le_bytes());
+        assert!(crate::voice::wav_is_16k_mono(&hdr));
+        hdr[24..28].copy_from_slice(&44_100u32.to_le_bytes());
+        assert!(!crate::voice::wav_is_16k_mono(&hdr));
+        // Silence-aware cut: loud speech with a quiet gap at 26s cuts cleanly at ~26s with zero overlap
+        let mut pcm = vec![0.25f32; 40 * 16_000];
+        for s in (26 * 16_000)..(26 * 16_000 + 3200) { pcm[s] = 0.0; }
+        let sw = crate::voice::build_silence_chunk_windows(&pcm);
+        assert_eq!(sw.len(), 2);
+        assert_eq!(sw[0].2, 0); assert_eq!(sw[0].3, 0);
+        assert_eq!(sw[1].2, 0); assert_eq!(sw[1].3, 0);
+        assert!(sw[0].1 >= 26 * 16_000 && sw[0].1 <= 26 * 16_000 + 3200);
+    }
+
+    #[test]
+    fn k12_micro_asr_binary_and_forward_ok() {
+        // Synthetic tiny K12M v1 model (d=32, n_blocks=1, vocab=29)
+        let d = 32u16; let nb = 1u16; let v = 29u16;
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"K12M");
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&d.to_le_bytes());
+        buf.extend_from_slice(&nb.to_le_bytes());
+        buf.extend_from_slice(&v.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        let push_f16 = |b: &mut Vec<u8>, n: usize| {
+            b.push(0); b.extend_from_slice(&(n as u32).to_le_bytes());
+            b.extend(std::iter::repeat(0u8).take(n * 2));
+        };
+        let push_q4 = |b: &mut Vec<u8>, n: usize| {
+            b.push(1); b.extend_from_slice(&(n as u32).to_le_bytes());
+            b.extend(std::iter::repeat(0x88u8).take((n / 32) * 18));
+        };
+        let du = d as usize;
+        push_q4(&mut buf, du * 80 * 5); push_f16(&mut buf, du); push_f16(&mut buf, du); push_f16(&mut buf, du);
+        push_q4(&mut buf, du * du * 5); push_f16(&mut buf, du); push_f16(&mut buf, du); push_f16(&mut buf, du);
+        push_f16(&mut buf, du); push_f16(&mut buf, du); push_f16(&mut buf, du * 15); push_f16(&mut buf, du);
+        push_q4(&mut buf, du * 2 * du); push_f16(&mut buf, du * 2); push_q4(&mut buf, du * du); push_f16(&mut buf, du);
+        push_f16(&mut buf, du); push_f16(&mut buf, du); push_f16(&mut buf, (v as usize) * du); push_f16(&mut buf, v as usize);
+        let m = crate::voice::K12MicroAsr::from_bytes(&buf).expect("parse K12M");
+        let mel = vec![0.0f32; 80 * 40];
+        let ids = m.forward_greedy(&mel, 40);
+        assert_eq!(ids.len(), 10);
+
+        let mut fab = GridFabric::default();
+        for (idx, chunk) in buf.chunks(12_000).enumerate() {
+            fab.blobs.insert(format!("vc12_micro_asr_{idx:03}"), std::sync::Arc::new(chunk.to_vec()));
+        }
+        let mf = crate::voice::K12MicroAsr::load_from_fabric(&fab).expect("load folded K12M");
+        let ids_f = mf.forward_greedy(&mel, 40);
+        assert_eq!(ids_f, ids, "folded blob loader must match raw K12M");
+    }
+
+    #[test]
+    fn k12_micro_asr_blob_fold_roundtrip_ok() {
+        let mut fab = GridFabric::default();
+        assert!(crate::voice::K12MicroAsr::load_from_fabric(&fab).is_err());
+        let d = 32u16; let nb = 1u16; let v = 29u16;
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"K12M");
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&d.to_le_bytes());
+        buf.extend_from_slice(&nb.to_le_bytes());
+        buf.extend_from_slice(&v.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        let push_f16 = |b: &mut Vec<u8>, n: usize| {
+            b.push(0); b.extend_from_slice(&(n as u32).to_le_bytes());
+            b.extend(std::iter::repeat(0u8).take(n * 2));
+        };
+        let push_q4 = |b: &mut Vec<u8>, n: usize| {
+            b.push(1); b.extend_from_slice(&(n as u32).to_le_bytes());
+            b.extend(std::iter::repeat(0x88u8).take((n / 32) * 18));
+        };
+        let du = d as usize;
+        push_q4(&mut buf, du * 80 * 5); push_f16(&mut buf, du); push_f16(&mut buf, du); push_f16(&mut buf, du);
+        push_q4(&mut buf, du * du * 5); push_f16(&mut buf, du); push_f16(&mut buf, du); push_f16(&mut buf, du);
+        push_f16(&mut buf, du); push_f16(&mut buf, du); push_f16(&mut buf, du * 15); push_f16(&mut buf, du);
+        push_q4(&mut buf, du * 2 * du); push_f16(&mut buf, du * 2); push_q4(&mut buf, du * du); push_f16(&mut buf, du);
+        push_f16(&mut buf, du); push_f16(&mut buf, du); push_f16(&mut buf, (v as usize) * du); push_f16(&mut buf, v as usize);
+        for (idx, chunk) in buf.chunks(12_000).enumerate() {
+            assert!(chunk.len() <= 12_000);
+            fab.blobs.insert(format!("vc12_micro_asr_{idx:03}"), std::sync::Arc::new(chunk.to_vec()));
+        }
+        let m_raw = crate::voice::K12MicroAsr::from_bytes(&buf).expect("raw K12M");
+        let m_fold = crate::voice::K12MicroAsr::load_from_fabric(&fab).expect("folded K12M");
+        let mel = vec![0.0f32; 80 * 40];
+        assert_eq!(m_fold.forward_greedy(&mel, 40), m_raw.forward_greedy(&mel, 40));
+    }
+
+    #[test]
+    fn k12_graph_runner_matches_micro_asr_bit_exact() {
+        let d = 32u16; let nb = 1u16; let v = 29u16;
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"K12M");
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&d.to_le_bytes());
+        buf.extend_from_slice(&nb.to_le_bytes());
+        buf.extend_from_slice(&v.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        let mut seed = 17u32;
+        let mut next_u16 = || -> u16 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let bits = (seed >> 20) & 0x0f;
+            if bits == 0 { 0x3800 } else { 0x3000 + (bits as u16) * 0x0080 }
+        };
+        let push_f16 = |b: &mut Vec<u8>, n: usize, f: &mut dyn FnMut() -> u16| {
+            b.push(0); b.extend_from_slice(&(n as u32).to_le_bytes());
+            for _ in 0..n { b.extend_from_slice(&f().to_le_bytes()); }
+        };
+        let push_q4 = |b: &mut Vec<u8>, n: usize| {
+            b.push(1); b.extend_from_slice(&(n as u32).to_le_bytes());
+            for g in 0..(n / 32) {
+                b.extend_from_slice(&0x2800u16.to_le_bytes());
+                for j in 0..16 { b.push((((g + j) % 15) as u8) | ((((g * 3 + j) % 15) as u8) << 4)); }
+            }
+        };
+        let du = d as usize;
+        push_q4(&mut buf, du * 80 * 5); push_f16(&mut buf, du, &mut next_u16); push_f16(&mut buf, du, &mut next_u16); push_f16(&mut buf, du, &mut next_u16);
+        push_q4(&mut buf, du * du * 5); push_f16(&mut buf, du, &mut next_u16); push_f16(&mut buf, du, &mut next_u16); push_f16(&mut buf, du, &mut next_u16);
+        push_f16(&mut buf, du, &mut next_u16); push_f16(&mut buf, du, &mut next_u16); push_f16(&mut buf, du * 15, &mut next_u16); push_f16(&mut buf, du, &mut next_u16);
+        push_q4(&mut buf, du * 2 * du); push_f16(&mut buf, du * 2, &mut next_u16); push_q4(&mut buf, du * du); push_f16(&mut buf, du, &mut next_u16);
+        push_f16(&mut buf, du, &mut next_u16); push_f16(&mut buf, du, &mut next_u16); push_f16(&mut buf, (v as usize) * du, &mut next_u16); push_f16(&mut buf, v as usize, &mut next_u16);
+
+        let m = crate::voice::K12MicroAsr::from_bytes(&buf).expect("parse K12M");
+        let spec_json = r#"[
+          {"op":"conv1d_silu_ln","c_in":80,"c_out":32,"k":5,"stride":2,"pad":2,"w":0,"b":1,"ln_w":2,"ln_b":3},
+          {"op":"conv1d_silu_ln","c_in":32,"c_out":32,"k":5,"stride":2,"pad":2,"w":4,"b":5,"ln_w":6,"ln_b":7},
+          {"op":"res_ln_dwconv_swiglu","d":32,"k":15,"dil":1,"ln_w":8,"ln_b":9,"dw_w":10,"dw_b":11,"w_up":12,"b_up":13,"w_dn":14,"b_dn":15},
+          {"op":"ln_linear_argmax","d":32,"vocab":29,"ln_w":16,"ln_b":17,"w":18,"b":19}
+        ]"#;
+        let gv = crate::vm::json_parse(spec_json).expect("spec json");
+        let ops = crate::voice::parse_k12_graph_ops(&gv).expect("parse ops");
+        let mel: Vec<f32> = (0..(80 * 44)).map(|i| ((i % 13) as f32 - 6.0) * 0.1).collect();
+        let ref_ids = m.forward_greedy(&mel, 44);
+        let graph_ids = crate::voice::K12MicroAsr::run_graph_greedy(&m.tensors, &ops, &mel, 44).expect("run graph");
+        assert_eq!(graph_ids, ref_ids, "declarative graph runner must match K12MicroAsr bit-exact");
+
+        // Verify generic LinearAct graph (future Micro-TTS / MLP with 0 new Rust!)
+        let lin_tensors = vec![
+            vec![1.0f32, 0.0, 0.0, 1.0], vec![0.0f32, 0.0],
+            vec![2.0f32, -1.0], vec![0.5f32],
+        ];
+        let lin_gv = crate::vm::json_parse(r#"[
+          {"op":"linear_act","in_d":2,"out_d":2,"act":"silu","w":0,"b":1},
+          {"op":"linear_act","in_d":2,"out_d":1,"act":"none","w":2,"b":3}
+        ]"#).unwrap();
+        let lin_ops = crate::voice::parse_k12_graph_ops(&lin_gv).unwrap();
+        let y = crate::voice::run_k12_linear_graph(&lin_tensors, &lin_ops, &[2.0, 0.0], 1).unwrap();
+        let expect = 2.0 * (2.0 / (1.0 + (-2.0f32).exp())) + 0.5;
+        assert!((y[0] - expect).abs() < 1e-5, "linear graph mismatch: {} vs {expect}", y[0]);
+    }
+
+    #[test]
+    fn ctc_beam_lexicon_resolves_ambiguous_word_ok() {
+        // Vocab: 0=blank, 1=' ', 2='a', 3='b', 4='c', ..., 12='k', ..., 21='t'
+        let v = 29usize;
+        let mut logits = vec![-10.0f32; 4 * v];
+        // Frame 0: 'k' (12) = 2.2 slightly above 'c' (4) = 2.0
+        logits[12] = 2.2; logits[4] = 2.0;
+        // Frame 1: 'a' (2) = 5.0
+        logits[v + 2] = 5.0;
+        // Frame 2: 't' (21) = 5.0
+        logits[2 * v + 21] = 5.0;
+        // Frame 3: ' ' (1) = 5.0
+        logits[3 * v + 1] = 5.0;
+        let empty = std::collections::HashSet::new();
+        let greedy = crate::voice::ctc_prefix_beam_decode(&logits, 4, v, 1, &empty, 0.0);
+        assert_eq!(greedy, "kat", "beam=1 without lexicon should pick kat");
+        let mut lex = std::collections::HashSet::new();
+        lex.insert("cat".to_string());
+        let beamed = crate::voice::ctc_prefix_beam_decode(&logits, 4, v, 8, &lex, 1.5);
+        assert_eq!(beamed, "cat", "beam=8 with lexicon should resolve cat");
+    }
+
+    #[test]
+    fn neon_dot_f32_and_griffin_lim_ok() {
+        let a: Vec<f32> = (0..163).map(|i| ((i % 17) as f32 - 8.0) * 0.125).collect();
+        let b: Vec<f32> = (0..163).map(|i| ((i % 13) as f32 - 6.0) * 0.2).collect();
+        let ref_dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+        let fast_dot = crate::voice::dot_f32(&a, &b);
+        assert!((fast_dot - ref_dot).abs() < 1e-4, "dot_f32 mismatch: {fast_dot} vs {ref_dot}");
+
+        let frames = 12usize;
+        let mel = vec![-2.0f32; 80 * frames];
+        let pcm = crate::voice::synth_mel80_griffin_lim(&mel, frames, 2);
+        assert_eq!(pcm.len(), frames * 160);
+        assert!(pcm.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn k12_micro_tts_binary_graph_and_wav_ok() {
+        let (in_d, d, nb, nm) = (36u16, 32u16, 1u16, 80u16);
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"K12T");
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&in_d.to_le_bytes());
+        buf.extend_from_slice(&d.to_le_bytes());
+        buf.extend_from_slice(&nb.to_le_bytes());
+        buf.extend_from_slice(&nm.to_le_bytes());
+        let push_f16 = |b: &mut Vec<u8>, n: usize| {
+            b.push(0); b.extend_from_slice(&(n as u32).to_le_bytes());
+            b.extend(std::iter::repeat(0u8).take(n * 2));
+        };
+        let push_q4 = |b: &mut Vec<u8>, n: usize| {
+            b.push(1); b.extend_from_slice(&(n as u32).to_le_bytes());
+            b.extend(std::iter::repeat(0x88u8).take((n / 32) * 18));
+        };
+        let du = d as usize;
+        push_f16(&mut buf, du * in_d as usize); push_f16(&mut buf, du);
+        push_f16(&mut buf, du); push_f16(&mut buf, du); push_f16(&mut buf, du * 9); push_f16(&mut buf, du);
+        push_q4(&mut buf, du * 2 * du); push_f16(&mut buf, du * 2); push_q4(&mut buf, du * du); push_f16(&mut buf, du);
+        push_f16(&mut buf, nm as usize * du); push_f16(&mut buf, nm as usize);
+
+        let mut fab = GridFabric::default();
+        for (idx, chunk) in buf.chunks(12_000).enumerate() {
+            fab.blobs.insert(format!("vc12_micro_tts_{idx:03}"), std::sync::Arc::new(chunk.to_vec()));
+        }
+        let tts = crate::voice::K12MicroTts::load_from_fabric(&fab).expect("load folded K12T");
+        let spec = crate::vm::json_parse(r#"[
+          {"op":"linear_act","in_d":36,"out_d":32,"act":"silu","w":0,"b":1},
+          {"op":"res_ln_dwconv_swiglu","d":32,"k":9,"dil":1,"ln_w":2,"ln_b":3,"dw_w":4,"dw_b":5,"w_up":6,"b_up":7,"w_dn":8,"b_dn":9},
+          {"op":"linear_act","in_d":32,"out_d":80,"act":"none","w":10,"b":11}
+        ]"#).unwrap();
+        let ops = crate::voice::parse_k12_graph_ops(&spec).unwrap();
+        let pcm = tts.synthesize_with_ops("hi k", &ops, 2).expect("synth");
+        assert!(pcm.len() >= 160 * 10);
+        let wav = crate::voice::encode_wav_pcm16(&pcm, 16_000);
+        assert_eq!(&wav[0..4], b"RIFF");
     }
 
     #[test]
@@ -2106,57 +3327,60 @@ mod tests {
             assert_eq!(mel[feat_len], 0.0, "masked tail must be zero");
         }
 
-        let mut hdr = b"\x93NUMPY\x01\x00".to_vec();
-        let meta = b"{'descr': '<f4', 'fortran_order': False, 'shape': (2,), }          \n";
-        hdr.extend_from_slice(&(meta.len() as u16).to_le_bytes());
-        hdr.extend_from_slice(meta);
-        hdr.extend_from_slice(&1.5f32.to_le_bytes());
-        hdr.extend_from_slice(&(-2.25f32).to_le_bytes());
-        let parsed = crate::voice::parse_npy_f32(&hdr).unwrap();
-        assert_eq!(parsed, vec![1.5f32, -2.25f32]);
+        #[cfg(not(k12_zero_ort))]
+        {
+            let mut hdr = b"\x93NUMPY\x01\x00".to_vec();
+            let meta = b"{'descr': '<f4', 'fortran_order': False, 'shape': (2,), }          \n";
+            hdr.extend_from_slice(&(meta.len() as u16).to_le_bytes());
+            hdr.extend_from_slice(meta);
+            hdr.extend_from_slice(&1.5f32.to_le_bytes());
+            hdr.extend_from_slice(&(-2.25f32).to_le_bytes());
+            let parsed = crate::voice::parse_npy_f32(&hdr).unwrap();
+            assert_eq!(parsed, vec![1.5f32, -2.25f32]);
 
-        let mut vec256 = b"\x93NUMPY\x01\x00".to_vec();
-        let meta256 = b"{'descr': '<f4', 'fortran_order': False, 'shape': (1, 1, 256), } \n";
-        vec256.extend_from_slice(&(meta256.len() as u16).to_le_bytes());
-        vec256.extend_from_slice(meta256);
-        for k in 0..256 { vec256.extend_from_slice(&(k as f32).to_le_bytes()); }
-        let fname = b"test_voice.npy";
-        let mut zip = Vec::new();
-        zip.extend_from_slice(b"PK\x03\x04");
-        zip.extend_from_slice(&20u16.to_le_bytes());
-        zip.extend_from_slice(&0u16.to_le_bytes());
-        zip.extend_from_slice(&0u16.to_le_bytes());
-        zip.extend_from_slice(&[0u8; 8]);
-        zip.extend_from_slice(&(vec256.len() as u32).to_le_bytes());
-        zip.extend_from_slice(&(vec256.len() as u32).to_le_bytes());
-        zip.extend_from_slice(&(fname.len() as u16).to_le_bytes());
-        zip.extend_from_slice(&0u16.to_le_bytes());
-        zip.extend_from_slice(fname);
-        zip.extend_from_slice(&vec256);
-        let cd_off = zip.len() as u32;
-        zip.extend_from_slice(b"PK\x01\x02");
-        zip.extend_from_slice(&20u16.to_le_bytes());
-        zip.extend_from_slice(&20u16.to_le_bytes());
-        zip.extend_from_slice(&0u16.to_le_bytes());
-        zip.extend_from_slice(&0u16.to_le_bytes());
-        zip.extend_from_slice(&[0u8; 8]);
-        zip.extend_from_slice(&(vec256.len() as u32).to_le_bytes());
-        zip.extend_from_slice(&(vec256.len() as u32).to_le_bytes());
-        zip.extend_from_slice(&(fname.len() as u16).to_le_bytes());
-        zip.extend_from_slice(&[0u8; 12]);
-        zip.extend_from_slice(&0u32.to_le_bytes());
-        zip.extend_from_slice(fname);
-        let cd_sz = (zip.len() as u32) - cd_off;
-        zip.extend_from_slice(b"PK\x05\x06");
-        zip.extend_from_slice(&[0u8; 4]);
-        zip.extend_from_slice(&1u16.to_le_bytes());
-        zip.extend_from_slice(&1u16.to_le_bytes());
-        zip.extend_from_slice(&cd_sz.to_le_bytes());
-        zip.extend_from_slice(&cd_off.to_le_bytes());
-        zip.extend_from_slice(&0u16.to_le_bytes());
-        let vs = crate::voice::load_voices_from_zip(&zip, &["test_voice".into()]).unwrap();
-        assert_eq!(vs.get("test_voice").unwrap().len(), 256);
-        assert!(crate::voice::load_voices_from_zip(&zip, &["missing".into()]).is_err());
+            let mut vec256 = b"\x93NUMPY\x01\x00".to_vec();
+            let meta256 = b"{'descr': '<f4', 'fortran_order': False, 'shape': (1, 1, 256), } \n";
+            vec256.extend_from_slice(&(meta256.len() as u16).to_le_bytes());
+            vec256.extend_from_slice(meta256);
+            for k in 0..256 { vec256.extend_from_slice(&(k as f32).to_le_bytes()); }
+            let fname = b"test_voice.npy";
+            let mut zip = Vec::new();
+            zip.extend_from_slice(b"PK\x03\x04");
+            zip.extend_from_slice(&20u16.to_le_bytes());
+            zip.extend_from_slice(&0u16.to_le_bytes());
+            zip.extend_from_slice(&0u16.to_le_bytes());
+            zip.extend_from_slice(&[0u8; 8]);
+            zip.extend_from_slice(&(vec256.len() as u32).to_le_bytes());
+            zip.extend_from_slice(&(vec256.len() as u32).to_le_bytes());
+            zip.extend_from_slice(&(fname.len() as u16).to_le_bytes());
+            zip.extend_from_slice(&0u16.to_le_bytes());
+            zip.extend_from_slice(fname);
+            zip.extend_from_slice(&vec256);
+            let cd_off = zip.len() as u32;
+            zip.extend_from_slice(b"PK\x01\x02");
+            zip.extend_from_slice(&20u16.to_le_bytes());
+            zip.extend_from_slice(&20u16.to_le_bytes());
+            zip.extend_from_slice(&0u16.to_le_bytes());
+            zip.extend_from_slice(&0u16.to_le_bytes());
+            zip.extend_from_slice(&[0u8; 8]);
+            zip.extend_from_slice(&(vec256.len() as u32).to_le_bytes());
+            zip.extend_from_slice(&(vec256.len() as u32).to_le_bytes());
+            zip.extend_from_slice(&(fname.len() as u16).to_le_bytes());
+            zip.extend_from_slice(&[0u8; 12]);
+            zip.extend_from_slice(&0u32.to_le_bytes());
+            zip.extend_from_slice(fname);
+            let cd_sz = (zip.len() as u32) - cd_off;
+            zip.extend_from_slice(b"PK\x05\x06");
+            zip.extend_from_slice(&[0u8; 4]);
+            zip.extend_from_slice(&1u16.to_le_bytes());
+            zip.extend_from_slice(&1u16.to_le_bytes());
+            zip.extend_from_slice(&cd_sz.to_le_bytes());
+            zip.extend_from_slice(&cd_off.to_le_bytes());
+            zip.extend_from_slice(&0u16.to_le_bytes());
+            let vs = crate::voice::load_voices_from_zip(&zip, &["test_voice".into()]).unwrap();
+            assert_eq!(vs.get("test_voice").unwrap().len(), 256);
+            assert!(crate::voice::load_voices_from_zip(&zip, &["missing".into()]).is_err());
+        }
 
         let mut fab = GridFabric::default();
         let p = std::env::temp_dir().join(format!("k12_df_{}.k12g", std::process::id()));
@@ -2437,6 +3661,17 @@ mod tests {
         assert!(keys.iter().any(|k| k == "TR12_REGIME.paper_ledger"));
         assert!(keys.iter().any(|k| k == "LB12.curriculum_tier"));
         assert!(keys.iter().any(|k| k == "MC12.require_lease"));
+        let mut c2 = GridFabric::default();
+        let mut l2 = GridFabric::default();
+        c2.define_grid_atomic("CH12", 9, r#"(grid "CH12" (sphere 9) (data "evo_weights" (list 100.0)) (data "evo_gen" 0) (data "evo_steps" 0) (data "evo_loss" 0.25) (test "ok" true))"#).unwrap();
+        l2.define_grid_atomic("CH12", 9, r#"(grid "CH12" (sphere 9) (data "evo_weights" (list 113.0)) (data "evo_gen" 84) (data "evo_steps" 2688) (data "evo_loss" 0.0004) (test "ok" true))"#).unwrap();
+        c2.define_grid_atomic("PROXY12", 11, r#"(grid "PROXY12" (sphere 11) (data "misses" (map-of)) (data "learned_rules" (list)) (test "ok" true))"#).unwrap();
+        l2.define_grid_atomic("PROXY12", 11, r#"(grid "PROXY12" (sphere 11) (data "misses" (map-of "foo bar" 3)) (data "learned_rules" (list (map-of "prefix" "foo bar"))) (test "ok" true))"#).unwrap();
+        let (_, k2) = crate::merge_runtime_fabrics(&mut c2, &mut l2);
+        assert!(k2.iter().any(|k| k == "CH12.evo(84)"));
+        assert!(k2.iter().any(|k| k == "PROXY12.misses"));
+        assert!(k2.iter().any(|k| k == "PROXY12.learned_rules"));
+        assert_eq!(c2.grids.get("CH12").unwrap().data.get("evo_gen").unwrap().as_i64(), 84);
         assert!(keys.iter().any(|k| k == "MC12.lease_secret"));
         assert_eq!(code.grids.get("MC12").unwrap().data.get("require_lease").unwrap().as_bool(), true);
         assert_eq!(code.grids.get("MC12").unwrap().data.get("lease_secret").unwrap().as_str_owned(), "topsec123");
@@ -2642,5 +3877,214 @@ mod tests {
         #[cfg(target_arch = "aarch64")] let bad: &[u8] = &[0x01, 0x00, 0x00, 0xd4, 0xc0, 0x03, 0x5f, 0xd6];
         #[cfg(target_arch = "x86_64")] let bad: &[u8] = &[0x0f, 0x05, 0xc3];
         assert!(crate::vt_abi::jit_exec_i64_2(bad, 1, 2).is_err(), "syscall/svc must be rejected by JIT");
+    }
+
+    #[test]
+    fn proxy_extract_blocks_and_sse_framing_ok() {
+        let (p1, s1, k1) = crate::extract_proxy_prompt(r#"{"messages":[{"role":"user","content":"What is 25% of 400?"}]}"#);
+        assert_eq!(p1, "What is 25% of 400?");
+        assert!(!s1 && !k1);
+
+        let (p2, s2, k2) = crate::extract_proxy_prompt(r#"{"stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"hi "},{"type":"text","text":"there"}]}]}"#);
+        assert_eq!(p2, "hi \nthere");
+        assert!(s2 && !k2);
+
+        let (_, s3, k3) = crate::extract_proxy_prompt(r#"{"stream":true,"messages":[{"role":"user","content":[{"type":"tool_result","content":"What is 18% of 2450?"}]}]}"#);
+        assert!(s3 && k3);
+
+        let sse_a = crate::format_k12_sse(true, "441");
+        assert!(sse_a.contains("event: message_start") && sse_a.contains("\"text\":\"441\"") && sse_a.contains("event: message_stop"));
+
+        let sse_o = crate::format_k12_sse(false, "441");
+        assert!(sse_o.contains("chat.completion.chunk") && sse_o.contains("\"content\":\"441\"") && sse_o.contains("data: [DONE]"));
+    }
+
+    #[test]
+    fn media_probe_parses_wav_and_mp4_zero_ffprobe() {
+        // Synthesized 0.5s 16 kHz mono 16-bit PCM WAV
+        let wav = crate::voice::encode_wav_pcm16(&vec![0.0f32; 8000], 16_000);
+        let js_w = crate::voice::probe_media_bytes(&wav, wav.len() as u64).expect("wav probe");
+        assert!(js_w.contains("\"format\":\"wav\"") && js_w.contains("\"sample_rate\":16000") && js_w.contains("\"channels\":1") && js_w.contains("\"duration_s\":0.5") && js_w.contains("\"zero_ffprobe\":true"), "{js_w}");
+
+        // Minimal ISO BMFF MP4 (ftyp + moov/mvhd v0 timescale=1000 duration=2500 -> 2.5s)
+        let mut mp4 = Vec::new();
+        mp4.extend_from_slice(&20u32.to_be_bytes());
+        mp4.extend_from_slice(b"ftypisom\x00\x00\x02\x00isom");
+        let mut mvhd = vec![0u8; 28];
+        mvhd[0..4].copy_from_slice(&28u32.to_be_bytes());
+        mvhd[4..8].copy_from_slice(b"mvhd");
+        mvhd[20..24].copy_from_slice(&1000u32.to_be_bytes());
+        mvhd[24..28].copy_from_slice(&2500u32.to_be_bytes());
+        mp4.extend_from_slice(&((8 + mvhd.len()) as u32).to_be_bytes());
+        mp4.extend_from_slice(b"moov");
+        mp4.extend_from_slice(&mvhd);
+        let js_m = crate::voice::probe_media_bytes(&mp4, mp4.len() as u64).expect("mp4 probe");
+        assert!(js_m.contains("\"format\":\"mp4\"") && js_m.contains("\"brand\":\"isom\"") && js_m.contains("\"duration_s\":2.5"), "{js_m}");
+    }
+
+    #[test]
+    fn vm_enforces_br12_net_b_only_egress() {
+        let mut fab = GridFabric::default();
+        fab.register_source_opts(r#"(grid "BR12_NET_B" (sphere 7) (conduits) (fn ok () true))"#, None, None, true).unwrap();
+        fab.register_source_opts(r#"(grid "ROGUE12" (sphere 9) (conduits) (fn try-fetch () (http-fetch "http://127.0.0.1:1/x")))"#, None, None, true).unwrap();
+        let res = fab.call_grid("ROGUE12", "try-fetch", &[]).expect("blocked map");
+        let js = res.to_json();
+        assert!(js.contains("egress_denied_use_BR12_NET_B") && js.contains("\"ok\":false"), "{js}");
+    }
+
+    #[test]
+    fn media_trim_wav_lossless_exact() {
+        let wav = crate::voice::encode_wav_pcm16(&vec![0.1f32; 32_000], 16_000); // 2.0s
+        let tin = std::env::temp_dir().join("k12_ut_trim_in.wav");
+        let tout = std::env::temp_dir().join("k12_ut_trim_out.wav");
+        std::fs::write(&tin, &wav).unwrap();
+        let js = crate::voice::trim_media_lossless(&tin, &tout, 0.5, 0.75).expect("trim wav");
+        assert!(js.contains("\"zero_ffmpeg\":true") && js.contains("\"duration_s\":0.75"), "{js}");
+        let pr = crate::voice::probe_media_container(&tout).expect("probe trimmed");
+        let _ = std::fs::remove_file(&tin);
+        let _ = std::fs::remove_file(&tout);
+        assert!(pr.contains("\"duration_s\":0.75") && pr.contains("\"sample_rate\":16000"), "{pr}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn metal_matmul_matches_cpu_parity() {
+        let (t_cur, in_d, out_d) = (32usize, 64usize, 48usize);
+        let x: Vec<f32> = (0..t_cur * in_d).map(|i| ((i % 29) as f32 - 14.0) * 0.03).collect();
+        let w: Vec<f32> = (0..out_d * in_d).map(|i| ((i % 23) as f32 - 11.0) * 0.03).collect();
+        let b: Vec<f32> = (0..out_d).map(|i| (i as f32) * 0.01).collect();
+        let mut y_cpu = vec![0.0f32; t_cur * out_d];
+        for t in 0..t_cur {
+            for o in 0..out_d {
+                let acc = b[o] + crate::voice::dot_f32(&x[t * in_d..(t + 1) * in_d], &w[o * in_d..(o + 1) * in_d]);
+                y_cpu[t * out_d + o] = acc / (1.0 + (-acc).exp());
+            }
+        }
+        let mut y_gpu = vec![0.0f32; t_cur * out_d];
+        crate::metal::matmul_gpu(&x, &w, &b, &mut y_gpu, t_cur, in_d, out_d, 2, false).expect("metal matmul");
+        let max_err = y_cpu.iter().zip(y_gpu.iter()).map(|(a, c)| (a - c).abs()).fold(0.0f32, f32::max);
+        assert!(max_err < 1e-3, "max_err={max_err}");
+    }
+
+    #[test]
+    fn verify_grids_work_stealing_and_timings() {
+        let mut fab = GridFabric::default();
+        for i in 0..6 {
+            let src = format!("(grid \"WS{i}\" (sphere 1) (conduits) (fn f () (+ {i} 1)) (test \"t{i}\" (== (f) {})))", i + 1);
+            fab.register_source_opts(&src, None, None, true).unwrap();
+        }
+        fab.blobs.insert("b0".into(), std::sync::Arc::new(vec![7u8; 256]));
+        let rep = fab.verify_all();
+        assert!(rep.ok && rep.passed == 6 && rep.failed == 0);
+        assert_eq!(rep.timings_ms.len(), 6);
+        assert!(rep.timings_ms.windows(2).all(|w| w[0].1 >= w[1].1));
+    }
+
+    #[test]
+    fn replicate_verified_sha_matches_and_skips() {
+        let mut fab = GridFabric::default();
+        fab.register_source_opts(r#"(grid "RP1" (sphere 1) (conduits) (fn ok () true) (test "t" (ok)))"#, None, None, true).unwrap();
+        let data = vec![42u8; 512];
+        fab.blobs.insert("arc_blob".into(), std::sync::Arc::new(data.clone()));
+        let packed = fab.pack_fabric();
+        let sha = crate::vm::sha256_bytes_hex(&packed);
+        assert_eq!(sha.len(), 64);
+        let rel = GridFabric::load_fabric(&packed).expect("reload");
+        assert_eq!(rel.blobs.get("arc_blob").map(|b| b.as_slice()), Some(data.as_slice()));
+        let mut rel2 = GridFabric::load_fabric(&packed).expect("reload2");
+        assert_eq!(Some(sha.as_str()), Some(crate::vm::sha256_bytes_hex(&packed).as_str()));
+        assert!(rel2.verify_all().ok);
+    }
+
+    #[test]
+    fn fuzzy_scan_matches_fz12_semantics() {
+        let mut fab = GridFabric::default();
+        fab.word_lexicon.words = vec!["unified".into(), "grid".into(), "memory".into(), "deduplicates".into()];
+        fab.register_source_opts(
+            r#"(grid "FZT" (sphere 1) (conduits) (fn run (qts exps em ks) (fuzzy-scan qts exps em ks)))"#,
+            None, None, true,
+        ).unwrap();
+        let mut em = std::collections::BTreeMap::new();
+        let mut r1 = std::collections::BTreeMap::new();
+        r1.insert("raw_text".into(), crate::vm::GridVal::Str("stockfish chess nnue engine".into()));
+        r1.insert("sphere".into(), crate::vm::GridVal::Int(4));
+        em.insert("k_chess".into(), crate::vm::GridVal::map(r1));
+        let mut r2 = std::collections::BTreeMap::new();
+        r2.insert("word_ids".into(), crate::vm::GridVal::list(vec![0, 1, 2, 3].into_iter().map(crate::vm::GridVal::Int).collect()));
+        r2.insert("sphere".into(), crate::vm::GridVal::Int(1));
+        em.insert("k_test".into(), crate::vm::GridVal::map(r2));
+        let ks = crate::vm::GridVal::list(vec![crate::vm::GridVal::Str("k_chess".into()), crate::vm::GridVal::Str("k_test".into())]);
+        let emv = crate::vm::GridVal::map(em);
+
+        // Typo match stokfish -> stockfish
+        let typo = fab.call_grid("FZT", "run", &[
+            crate::vm::GridVal::list(vec![crate::vm::GridVal::Str("stokfish".into())]),
+            crate::vm::GridVal::list(vec![]),
+            emv.clone(), ks.clone(),
+        ]).unwrap().to_json();
+        assert!(typo.contains("\"key\":\"k_chess\"") && typo.contains("\"fh\":1"), "{typo}");
+
+        // Exact + word_ids decode
+        let exact = fab.call_grid("FZT", "run", &[
+            crate::vm::GridVal::list(vec![crate::vm::GridVal::Str("deduplicating".into()), crate::vm::GridVal::Str("memory".into())]),
+            crate::vm::GridVal::list(vec![]),
+            emv.clone(), ks.clone(),
+        ]).unwrap().to_json();
+        assert!(exact.contains("\"key\":\"k_test\"") && exact.contains("unified grid memory deduplicates"), "{exact}");
+
+        // Zero false positive
+        let zero = fab.call_grid("FZT", "run", &[
+            crate::vm::GridVal::list(vec![crate::vm::GridVal::Str("xylophone".into()), crate::vm::GridVal::Str("penguin".into()), crate::vm::GridVal::Str("glacier".into())]),
+            crate::vm::GridVal::list(vec![]),
+            emv, ks,
+        ]).unwrap().to_json();
+        assert_eq!(zero, "[]");
+    }
+
+    #[test]
+    fn fuzzy_maxsim_matches_fz12_semantics() {
+        let mut fab = GridFabric::default();
+        fab.register_source_opts(
+            r#"(grid "FXM" (sphere 1) (conduits) (fn ms (qts dts exps kl pl tl) (fuzzy-maxsim qts dts exps kl pl tl)))"#,
+            None, None, true,
+        ).unwrap();
+        let res = fab.call_grid("FXM", "ms", &[
+            crate::vm::GridVal::list(vec![crate::vm::GridVal::Str("stokfish".into()), crate::vm::GridVal::Str("chess".into())]),
+            crate::vm::GridVal::list(vec![crate::vm::GridVal::Str("stockfish".into()), crate::vm::GridVal::Str("chess".into()), crate::vm::GridVal::Str("nnue".into())]),
+            crate::vm::GridVal::list(vec![crate::vm::GridVal::Str("nnue".into())]),
+            crate::vm::GridVal::Str("ch12_chess".into()),
+            crate::vm::GridVal::Str("chess".into()),
+            crate::vm::GridVal::Str("stockfish chess nnue".into()),
+        ]).unwrap().to_json();
+        assert!(res.contains("\"ex\":1") && res.contains("\"fz\":1") && res.contains("\"eh\":1") && res.contains("\"cov\":1"), "{res}");
+        // Verify phrase_low >= 4 txt bonus and key_low >= 3 bonus are applied (avg >= 0.775, +0.35 +0.40 +0.14 = > 1.6)
+        let m = crate::vm::json_parse(&res).unwrap();
+        let ms_val = match m {
+            crate::vm::GridVal::Map(mp) => mp.get("ms").map(|v| v.as_f64()).unwrap_or(0.0),
+            _ => 0.0,
+        };
+        assert!(ms_val > 1.6, "expected ms > 1.6, got {ms_val}");
+    }
+
+    #[test]
+    fn http_fetch_uses_native_tcp_zero_curl() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let ln = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = ln.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            if let Ok((mut s, _)) = ln.accept() {
+                let mut req = [0u8; 512];
+                let _ = s.read(&mut req);
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: text/plain\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n");
+            }
+        });
+        let mut fab = GridFabric::default();
+        let url = format!("http://127.0.0.1:{port}/chunked");
+        let (eff, raw) = crate::host::curl_fetch_checked(&url, None, "K12-Test/1.0", &[], "=http,https", true, "5", "65536", true, Some(&mut fab)).expect("native tcp fetch");
+        let _ = h.join();
+        assert_eq!(eff, url);
+        let txt = String::from_utf8_lossy(&raw);
+        assert!(txt.starts_with("HTTP/1.1 200 OK\r\n") && txt.ends_with("\r\n\r\nhello world"), "{txt}");
     }
 }

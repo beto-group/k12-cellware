@@ -2002,8 +2002,230 @@ fn parse_first_status_and_location(raw: &[u8]) -> (u16, Option<String>) {
     }
     (last_code, last_loc)
 }
+fn parse_url_path_query(url: &str) -> String {
+    let after = url.find("://").map(|i| &url[i + 3..]).unwrap_or(url);
+    match after.find('/') {
+        Some(i) => {
+            let pq = &after[i..];
+            pq.find('#').map(|h| &pq[..h]).unwrap_or(pq).to_string()
+        }
+        None => match after.find('?') {
+            Some(i) => format!("/{}", after[i..].split('#').next().unwrap_or("")),
+            None => "/".to_string(),
+        },
+    }
+}
+fn decode_chunked_body(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut pos = 0usize;
+    while pos < raw.len() {
+        let Some(rel) = raw[pos..].windows(2).position(|w| w == b"\r\n") else { break; };
+        let line = std::str::from_utf8(&raw[pos..pos + rel]).unwrap_or("").split(';').next().unwrap_or("").trim();
+        let Ok(sz) = usize::from_str_radix(line, 16) else { break; };
+        pos += rel + 2;
+        if sz == 0 { break; }
+        let end = pos.saturating_add(sz).min(raw.len());
+        out.extend_from_slice(&raw[pos..end]);
+        pos = end;
+        if raw.get(pos..pos + 2) == Some(b"\r\n") { pos += 2; }
+    }
+    out
+}
+fn normalize_http_raw_response(mut resp: Vec<u8>) -> Vec<u8> {
+    if let Some(hdr_end) = resp.windows(4).position(|w| w == b"\r\n\r\n") {
+        let hdrs = String::from_utf8_lossy(&resp[..hdr_end]).to_ascii_lowercase();
+        if hdrs.contains("transfer-encoding:") && hdrs.contains("chunked") {
+            let decoded = decode_chunked_body(&resp[hdr_end + 4..]);
+            resp.truncate(hdr_end + 4);
+            resp.extend_from_slice(&decoded);
+        }
+    }
+    resp
+}
 #[allow(clippy::too_many_arguments)]
-fn curl_fetch_checked(
+fn build_http11_request(url: &str, host: &str, port: u16, ua: &str, extra_hdrs: &[&str], post_body: Option<&str>) -> Vec<u8> {
+    let pq = parse_url_path_query(url);
+    let default_port = if url.to_ascii_lowercase().starts_with("https://") { 443 } else { 80 };
+    let host_hdr = if port == default_port { host.to_string() } else { format!("{host}:{port}") };
+    let method = if post_body.is_some() { "POST" } else { "GET" };
+    let mut req = format!(
+        "{method} {pq} HTTP/1.1\r\nHost: {host_hdr}\r\nUser-Agent: {ua}\r\nAccept: */*\r\nConnection: close\r\n"
+    );
+    for h in extra_hdrs {
+        if !h.contains(['\r', '\n']) {
+            req.push_str(h);
+            req.push_str("\r\n");
+        }
+    }
+    if let Some(b) = post_body {
+        req.push_str("Content-Type: application/json\r\nContent-Length: ");
+        req.push_str(&b.len().to_string());
+        req.push_str("\r\n\r\n");
+        req.push_str(b);
+    } else {
+        req.push_str("\r\n");
+    }
+    req.into_bytes()
+}
+#[allow(clippy::too_many_arguments)]
+fn fetch_http_tcp_native(
+    url: &str,
+    ip: std::net::IpAddr,
+    host: &str,
+    port: u16,
+    max_time_s: u64,
+    max_bytes: usize,
+    ua: &str,
+    extra_hdrs: &[&str],
+    post_body: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    let to = Duration::from_secs(max_time_s.max(2).min(30));
+    let sa = std::net::SocketAddr::new(ip, port);
+    let mut stream = TcpStream::connect_timeout(&sa, to).map_err(|e| format!("tcp_connect:{e}"))?;
+    let _ = stream.set_read_timeout(Some(to));
+    let _ = stream.set_write_timeout(Some(to));
+    let req = build_http11_request(url, host, port, ua, extra_hdrs, post_body);
+    stream.write_all(&req).map_err(|e| format!("tcp_write:{e}"))?;
+    let mut buf = Vec::new();
+    let cap = max_bytes.saturating_add(16384);
+    stream.take(cap as u64).read_to_end(&mut buf).map_err(|e| format!("tcp_read:{e}"))?;
+    if buf.is_empty() { return Err("empty_response".into()); }
+    Ok(normalize_http_raw_response(buf))
+}
+#[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
+fn fetch_https_openssl_native(
+    url: &str,
+    ip: std::net::IpAddr,
+    host: &str,
+    port: u16,
+    max_time_s: u64,
+    max_bytes: usize,
+    ua: &str,
+    extra_hdrs: &[&str],
+    post_body: Option<&str>,
+) -> Option<Result<Vec<u8>, String>> {
+    use std::ffi::{c_char, c_int, c_long, c_void, CString};
+    use std::os::unix::io::AsRawFd;
+    extern "C" {
+        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+    type FnMethod = unsafe extern "C" fn() -> *const c_void;
+    type FnCtxNew = unsafe extern "C" fn(*const c_void) -> *mut c_void;
+    type FnCtxFree = unsafe extern "C" fn(*mut c_void);
+    type FnCtxDefVerify = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type FnCtxSetVerify = unsafe extern "C" fn(*mut c_void, c_int, *const c_void);
+    type FnSslNew = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+    type FnSslFree = unsafe extern "C" fn(*mut c_void);
+    type FnSslSetFd = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
+    type FnSslCtrl = unsafe extern "C" fn(*mut c_void, c_int, c_long, *mut c_void) -> c_long;
+    type FnSslConnect = unsafe extern "C" fn(*mut c_void) -> c_int;
+    type FnSslWrite = unsafe extern "C" fn(*mut c_void, *const c_void, c_int) -> c_int;
+    type FnSslRead = unsafe extern "C" fn(*mut c_void, *mut c_void, c_int) -> c_int;
+    type FnSslShutdown = unsafe extern "C" fn(*mut c_void) -> c_int;
+    struct Ossl {
+        tls_client_method: FnMethod,
+        ctx_new: FnCtxNew,
+        ctx_free: FnCtxFree,
+        ctx_default_verify: FnCtxDefVerify,
+        ctx_set_verify: FnCtxSetVerify,
+        ssl_new: FnSslNew,
+        ssl_free: FnSslFree,
+        ssl_set_fd: FnSslSetFd,
+        ssl_ctrl: FnSslCtrl,
+        ssl_connect: FnSslConnect,
+        ssl_write: FnSslWrite,
+        ssl_read: FnSslRead,
+        ssl_shutdown: FnSslShutdown,
+    }
+    static OSSL: OnceLock<Option<Ossl>> = OnceLock::new();
+    let api = OSSL.get_or_init(|| unsafe {
+        let mut h = std::ptr::null_mut();
+        for name in [c"libssl.so.3", c"libssl.so.1.1", c"libssl.so"] {
+            h = dlopen(name.as_ptr(), 2);
+            if !h.is_null() { break; }
+        }
+        if h.is_null() { return None; }
+        macro_rules! sym {
+            ($s:literal, $t:ty) => {{
+                let p = dlsym(h, concat!($s, "\0").as_ptr() as *const c_char);
+                if p.is_null() { return None; }
+                std::mem::transmute::<*mut c_void, $t>(p)
+            }};
+        }
+        Some(Ossl {
+            tls_client_method: sym!("TLS_client_method", FnMethod),
+            ctx_new: sym!("SSL_CTX_new", FnCtxNew),
+            ctx_free: sym!("SSL_CTX_free", FnCtxFree),
+            ctx_default_verify: sym!("SSL_CTX_set_default_verify_paths", FnCtxDefVerify),
+            ctx_set_verify: sym!("SSL_CTX_set_verify", FnCtxSetVerify),
+            ssl_new: sym!("SSL_new", FnSslNew),
+            ssl_free: sym!("SSL_free", FnSslFree),
+            ssl_set_fd: sym!("SSL_set_fd", FnSslSetFd),
+            ssl_ctrl: sym!("SSL_ctrl", FnSslCtrl),
+            ssl_connect: sym!("SSL_connect", FnSslConnect),
+            ssl_write: sym!("SSL_write", FnSslWrite),
+            ssl_read: sym!("SSL_read", FnSslRead),
+            ssl_shutdown: sym!("SSL_shutdown", FnSslShutdown),
+        })
+    }).as_ref()?;
+    let to = Duration::from_secs(max_time_s.max(2).min(30));
+    let sa = std::net::SocketAddr::new(ip, port);
+    let stream = match TcpStream::connect_timeout(&sa, to) {
+        Ok(s) => s,
+        Err(e) => return Some(Err(format!("tls_tcp:{e}"))),
+    };
+    let _ = stream.set_read_timeout(Some(to));
+    let _ = stream.set_write_timeout(Some(to));
+    let bare = host.trim_matches(|c| c == '[' || c == ']');
+    let Ok(host_c) = CString::new(bare) else { return Some(Err("invalid_host".into())); };
+    let req = build_http11_request(url, host, port, ua, extra_hdrs, post_body);
+    let cap = max_bytes.saturating_add(16384);
+    unsafe {
+        let ctx = (api.ctx_new)((api.tls_client_method)());
+        if ctx.is_null() { return Some(Err("ssl_ctx_null".into())); }
+        let _ = (api.ctx_default_verify)(ctx);
+        (api.ctx_set_verify)(ctx, 1, std::ptr::null()); // SSL_VERIFY_PEER
+        let ssl = (api.ssl_new)(ctx);
+        if ssl.is_null() {
+            (api.ctx_free)(ctx);
+            return Some(Err("ssl_null".into()));
+        }
+        (api.ssl_set_fd)(ssl, stream.as_raw_fd());
+        (api.ssl_ctrl)(ssl, 55, 0, host_c.as_ptr() as *mut c_void); // SSL_CTRL_SET_TLSEXT_HOSTNAME
+        if (api.ssl_connect)(ssl) != 1 {
+            (api.ssl_free)(ssl);
+            (api.ctx_free)(ctx);
+            return Some(Err("ssl_connect_fail".into()));
+        }
+        let mut sent = 0usize;
+        while sent < req.len() {
+            let n = (api.ssl_write)(ssl, req[sent..].as_ptr() as *const c_void, (req.len() - sent) as c_int);
+            if n <= 0 {
+                (api.ssl_shutdown)(ssl);
+                (api.ssl_free)(ssl);
+                (api.ctx_free)(ctx);
+                return Some(Err("ssl_write_fail".into()));
+            }
+            sent += n as usize;
+        }
+        let mut out = Vec::new();
+        let mut chunk = [0u8; 8192];
+        while out.len() < cap {
+            let n = (api.ssl_read)(ssl, chunk.as_mut_ptr() as *mut c_void, chunk.len() as c_int);
+            if n <= 0 { break; }
+            out.extend_from_slice(&chunk[..n as usize]);
+        }
+        (api.ssl_shutdown)(ssl);
+        (api.ssl_free)(ssl);
+        (api.ctx_free)(ctx);
+        if out.is_empty() { return Some(Err("ssl_empty_resp".into())); }
+        Some(Ok(normalize_http_raw_response(out)))
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn curl_fetch_checked(
     start_url: &str,
     mut post_body: Option<&str>,
     ua: &str,
@@ -2015,12 +2237,16 @@ fn curl_fetch_checked(
     allow_local: bool,
     mut fab: Option<&mut GridFabric>,
 ) -> Result<(String, Vec<u8>), String> {
+    let mt_s: u64 = max_time.parse().unwrap_or(15);
+    let mb_n: usize = max_bytes.parse().unwrap_or(2_097_152);
     let mut cur = start_url.trim().to_string();
     for _hop in 0..=5 {
         if cur.is_empty() || cur.len() > 4096 || cur.starts_with('-') || cur.contains(['\r', '\n', '\0']) {
             return Err("invalid_url".into());
         }
-        if proto == "=https" && !cur.to_ascii_lowercase().starts_with("https://") {
+        let is_https = cur.to_ascii_lowercase().starts_with("https://");
+        let is_http = cur.to_ascii_lowercase().starts_with("http://");
+        if proto == "=https" && !is_https {
             return Err("invalid_scheme".into());
         }
         let Some((host, port)) = extract_fetch_host_port(&cur) else {
@@ -2030,31 +2256,44 @@ fn curl_fetch_checked(
         if fab.as_deref_mut().map(|f| query_grid_fetch_policy(f, &host).blocked).unwrap_or(false) {
             return Err("blocked_private_domain".into());
         }
-        let mut cmd = std::process::Command::new("curl");
-        if ipv4 { cmd.arg("-4"); }
-        let bare = host.trim_matches(|c| c == '[' || c == ']');
-        if bare.parse::<std::net::IpAddr>().is_err() {
-            cmd.args(["--resolve", &format!("{bare}:{port}:{ip}")]);
-        }
-        cmd.args([
-            "-sS", "-i",
-            "--max-time", max_time,
-            "--max-filesize", max_bytes,
-            "--proto", proto,
-            "-A", ua,
-        ]);
-        for h in extra_hdrs {
-            cmd.args(["-H", h]);
-        }
-        if let Some(b) = post_body {
-            cmd.args(["-X", "POST", "-H", "Content-Type: application/json", "-d", b]);
-        }
-        let out = cmd.args(["--", &cur]).output().map_err(|e| format!("spawn_err:{e}"))?;
-        if !out.status.success() {
-            let err_txt = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(if err_txt.is_empty() { format!("exit_{}", out.status.code().unwrap_or(-1)) } else { err_txt.chars().take(180).collect() });
-        }
-        let (code, loc_opt) = parse_first_status_and_location(&out.stdout);
+        let raw_resp = if is_http {
+            fetch_http_tcp_native(&cur, ip, &host, port, mt_s, mb_n, ua, extra_hdrs, post_body)?
+        } else {
+            #[cfg(target_os = "linux")]
+            let native_tls = fetch_https_openssl_native(&cur, ip, &host, port, mt_s, mb_n, ua, extra_hdrs, post_body);
+            #[cfg(not(target_os = "linux"))]
+            let native_tls: Option<Result<Vec<u8>, String>> = None;
+            if let Some(res) = native_tls {
+                res?
+            } else {
+                let mut cmd = std::process::Command::new("curl");
+                if ipv4 { cmd.arg("-4"); }
+                let bare = host.trim_matches(|c| c == '[' || c == ']');
+                if bare.parse::<std::net::IpAddr>().is_err() {
+                    cmd.args(["--resolve", &format!("{bare}:{port}:{ip}")]);
+                }
+                cmd.args([
+                    "-sS", "-i",
+                    "--max-time", max_time,
+                    "--max-filesize", max_bytes,
+                    "--proto", proto,
+                    "-A", ua,
+                ]);
+                for h in extra_hdrs {
+                    cmd.args(["-H", h]);
+                }
+                if let Some(b) = post_body {
+                    cmd.args(["-X", "POST", "-H", "Content-Type: application/json", "-d", b]);
+                }
+                let out = cmd.args(["--", &cur]).output().map_err(|e| format!("spawn_err:{e}"))?;
+                if !out.status.success() {
+                    let err_txt = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    return Err(if err_txt.is_empty() { format!("exit_{}", out.status.code().unwrap_or(-1)) } else { err_txt.chars().take(180).collect() });
+                }
+                out.stdout
+            }
+        };
+        let (code, loc_opt) = parse_first_status_and_location(&raw_resp);
         if matches!(code, 301 | 302 | 303 | 307 | 308) {
             let Some(loc) = loc_opt else { return Err("bad_redirect".into()); };
             let Some(next) = resolve_redirect_url(&cur, &loc) else { return Err("invalid_scheme".into()); };
@@ -2065,7 +2304,7 @@ fn curl_fetch_checked(
         if code >= 400 || code == 0 {
             return Err(format!("http_{code}"));
         }
-        return Ok((cur, out.stdout));
+        return Ok((cur, raw_resp));
     }
     Err("too_many_redirects".into())
 }
